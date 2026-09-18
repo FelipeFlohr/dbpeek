@@ -4,7 +4,7 @@ import dev.felipeflohr.dbpeek.testkit.DatabaseFixture;
 import lombok.RequiredArgsConstructor;
 import org.testcontainers.oracle.OracleContainer;
 
-import java.util.List;
+import java.time.Duration;
 import java.util.Optional;
 
 @RequiredArgsConstructor
@@ -28,14 +28,12 @@ final class OracleFixture implements DatabaseFixture {
     }
 
     @Override
-    public List<String> setupStatements() {
-        return List.of("CREATE OR REPLACE FUNCTION dbpeek_sleep(seconds IN NUMBER) RETURN NUMBER AS "
-                + "BEGIN DBMS_SESSION.SLEEP(seconds); RETURN 1; END;"
-        );
+    public Optional<String> slowQuery() {
+        return Optional.of("SELECT COUNT(*) FROM all_objects a, all_objects b, all_objects c");
     }
 
     @Override
-    public Optional<String> slowQuery() {
-        return Optional.of("SELECT dbpeek_sleep(5) FROM DUAL");
+    public Duration settleAfterSchemaCreation() {
+        return Duration.ofSeconds(5);
     }
 }
