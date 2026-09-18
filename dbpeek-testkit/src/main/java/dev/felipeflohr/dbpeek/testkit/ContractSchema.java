@@ -34,6 +34,7 @@ public final class ContractSchema {
         admin.execute("INSERT INTO " + TYPES + " VALUES ("
                 + "42, 12.34, 'hello', DATE '2024-01-02', TIMESTAMP '2024-01-02 03:04:05', NULL)"
         );
+        admin.settleAfterSchemaCreation();
     }
 
     public static void drop(AdminDatabase admin) {

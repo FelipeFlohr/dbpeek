@@ -64,4 +64,13 @@ public final class AdminDatabase {
             return false;
         }
     }
+
+    public void settleAfterSchemaCreation() {
+        try {
+            Thread.sleep(fixture.settleAfterSchemaCreation().toMillis());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while waiting for the schema to settle", e);
+        }
+    }
 }

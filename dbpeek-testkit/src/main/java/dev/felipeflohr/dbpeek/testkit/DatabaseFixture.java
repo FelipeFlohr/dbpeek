@@ -1,5 +1,6 @@
 package dev.felipeflohr.dbpeek.testkit;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 
@@ -19,5 +20,14 @@ public interface DatabaseFixture {
 
     default List<String> setupStatements() {
         return List.of();
+    }
+
+    /**
+     * How long to wait after the contract schema is created before querying it. Oracle needs a few
+     * seconds: a read-only transaction opened right after DDL fails with ORA-01466 because the
+     * SCN-to-time mapping is coarse. Zero for vendors without that quirk.
+     */
+    default Duration settleAfterSchemaCreation() {
+        return Duration.ZERO;
     }
 }
