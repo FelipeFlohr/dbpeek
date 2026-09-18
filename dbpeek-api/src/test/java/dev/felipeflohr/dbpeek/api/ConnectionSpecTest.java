@@ -56,6 +56,13 @@ class ConnectionSpecTest {
     }
 
     @Test
+    void rejectsMissingUrl() {
+        assertThatThrownBy(() -> ConnectionSpec.builder().username("u").build())
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("url");
+    }
+
+    @Test
     void rejectsMissingUsername() {
         assertThatThrownBy(() -> ConnectionSpec.builder().url("jdbc:x").build())
                 .isInstanceOf(NullPointerException.class)
