@@ -39,6 +39,7 @@ import static org.assertj.core.api.Assumptions.assumeThat;
 public abstract class DialectContractTest {
 
     private static final int SMALL_MAX_ROWS = 10;
+    private static final int LOCK_PROBE_TIMEOUT_SECONDS = 5;
     private static final String INSERT_ATTEMPT = "INSERT INTO " + ContractSchema.PEOPLE + " (id, name) VALUES (99, 'x')";
 
     private AdminDatabase admin;
@@ -263,6 +264,17 @@ public abstract class DialectContractTest {
             raw.rollback();
         }
         assertDataUntouched();
+    }
+
+    @Test
+    void queryDoesNotLeaveATransactionOpenOrLocked() {
+        List<String> probe = fixture().lockProbeStatements();
+        assumeThat(probe).as("this fixture declares no lock probe; lingering locks not verifiable").isNotEmpty();
+
+        try (ReadOnlyConnection conn = open()) {
+            conn.query("SELECT id FROM " + ContractSchema.PEOPLE);
+            probe.forEach(sql -> admin().executeWithTimeout(sql, LOCK_PROBE_TIMEOUT_SECONDS));
+        }
     }
 
     private static void executeRaw(Connection connection, String sql) throws SQLException {

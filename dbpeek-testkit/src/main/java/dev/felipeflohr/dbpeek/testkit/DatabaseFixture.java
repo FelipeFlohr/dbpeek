@@ -23,6 +23,17 @@ public interface DatabaseFixture {
     }
 
     /**
+     * Statements that add a throwaway column to the people table and drop it again. They must take the
+     * strongest table lock this vendor has, so that they block while any transaction still holds the
+     * table. Column DDL is not portable, so each vendor spells its own; empty when the vendor has no
+     * verified spelling here, in which case the lingering-lock contract test is skipped, never silently
+     * passed.
+     */
+    default List<String> lockProbeStatements() {
+        return List.of();
+    }
+
+    /**
      * How long to wait after the contract schema is created before querying it. Oracle needs a few
      * seconds: a read-only transaction opened right after DDL fails with ORA-01466 because the
      * SCN-to-time mapping is coarse. Zero for vendors without that quirk.

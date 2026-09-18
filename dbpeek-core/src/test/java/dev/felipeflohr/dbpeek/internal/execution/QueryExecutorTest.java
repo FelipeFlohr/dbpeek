@@ -178,7 +178,8 @@ class QueryExecutorTest {
         };
 
         assertThatThrownBy(() -> new QueryExecutor(explodingDialect, spec).execute(connection, SQL))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(ConnectionException.class)
+                .hasRootCauseInstanceOf(IllegalStateException.class);
         verify(connection).rollback();
     }
 

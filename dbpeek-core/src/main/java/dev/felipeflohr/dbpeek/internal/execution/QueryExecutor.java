@@ -2,6 +2,7 @@ package dev.felipeflohr.dbpeek.internal.execution;
 
 import dev.felipeflohr.dbpeek.api.ConnectionException;
 import dev.felipeflohr.dbpeek.api.ConnectionSpec;
+import dev.felipeflohr.dbpeek.api.DbPeekException;
 import dev.felipeflohr.dbpeek.api.Dialect;
 import dev.felipeflohr.dbpeek.api.QueryResult;
 import dev.felipeflohr.dbpeek.internal.result.MappedRows;
@@ -36,8 +37,10 @@ public final class QueryExecutor {
             result = run(connection, sql);
         } catch (SQLException e) {
             throw rollbackAfter(connection, classifier.classify(e));
-        } catch (RuntimeException e) {
+        } catch (DbPeekException e) {
             throw rollbackAfter(connection, e);
+        } catch (RuntimeException e) {
+            throw rollbackAfter(connection, new ConnectionException("query failed while processing results: " + e.getMessage(), e));
         }
         rollback(connection);
         return result;

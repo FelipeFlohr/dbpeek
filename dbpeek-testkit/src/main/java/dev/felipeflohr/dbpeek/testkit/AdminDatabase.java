@@ -27,6 +27,15 @@ public final class AdminDatabase {
         }
     }
 
+    public void executeWithTimeout(String sql, int timeoutSeconds) {
+        try (Connection connection = open(); Statement statement = connection.createStatement()) {
+            statement.setQueryTimeout(timeoutSeconds);
+            statement.execute(sql);
+        } catch (SQLException e) {
+            throw new IllegalStateException("timed-out or failed admin statement (possible lingering lock): " + sql, e);
+        }
+    }
+
     public long count(String sql) {
         try (Connection connection = open();
              Statement statement = connection.createStatement();
