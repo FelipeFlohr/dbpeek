@@ -32,7 +32,8 @@ public final class PostgresDialect implements Dialect {
             "dblink", "dblink_exec", "dblink_connect",
             "pg_read_file", "pg_read_binary_file", "pg_ls_dir", "pg_stat_file",
             "lo_import", "lo_export",
-            "set_config");
+            "set_config"
+    );
 
     @Override
     public String driverClassName() {
