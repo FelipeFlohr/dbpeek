@@ -1,0 +1,89 @@
+package dev.felipeflohr.dbpeek.internal.guard;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class SqlScannerTest {
+
+    private final SqlScanner scanner = new SqlScanner();
+
+    static Stream<Arguments> firstKeywordCases() {
+        return Stream.of(
+                Arguments.of("select 1", "SELECT"),
+                Arguments.of("   \n\t SELECT 1", "SELECT"),
+                Arguments.of("-- drop table t\nselect 1", "SELECT"),
+                Arguments.of("/* drop table t */ select 1", "SELECT"),
+                Arguments.of("/*+ FULL(t) */ select * from t", "SELECT"),
+                Arguments.of("(select 1)", "SELECT"),
+                Arguments.of("((select 1))", "SELECT"),
+                Arguments.of("with x as (select 1) select * from x", "WITH"),
+                Arguments.of("explain select 1", "EXPLAIN"),
+                Arguments.of("Drop table t", "DROP"),
+                Arguments.of("select '", "SELECT"),
+                Arguments.of("select 1 /* unterminated", "SELECT"),
+                Arguments.of("select", "SELECT"),
+                Arguments.of("my_table select 1", "MY_TABLE")
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("firstKeywordCases")
+    void findsFirstKeyword(String sql, String expected) {
+        assertThat(scanner.scan(sql).firstKeyword()).contains(expected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "-- only a comment", "/* only */", "'x' select", "123 select", "\"quoted\" select"})
+    void hasNoKeywordWhenCodeDoesNotStartWithAWord(String sql) {
+        assertThat(scanner.scan(sql).firstKeyword()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "select 1; drop table t",
+            "select 1;",
+            ";select 1",
+            "select 1 /* a */ ; /* b */",
+            "select 'a'; select 'b'",
+    })
+    void detectsStatementSeparator(String sql) {
+        assertThat(scanner.scan(sql).hasStatementSeparator()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "select 1",
+            "select ';' from t",
+            "select \"a;b\" from t",
+            "select `a;b` from t",
+            "select 'it''s; fine' from t",
+            "select 1 -- ; comment",
+            "select 1 /* ; */",
+            "select 1 /* ; unterminated",
+            "select '; unterminated",
+    })
+    void ignoresSeparatorsInsideLiteralsAndComments(String sql) {
+        assertThat(scanner.scan(sql).hasStatementSeparator()).isFalse();
+    }
+
+    @Test
+    void doesNotNestBlockComments() {
+        // A nesting scanner would treat the whole tail as one comment and miss the separator.
+        assertThat(scanner.scan("select 1 /* /* */ ; drop table t */").hasStatementSeparator()).isTrue();
+    }
+
+    @Test
+    void reportsWhetherAnyCodeWasSeen() {
+        assertThat(scanner.scan("/* x */ -- y").hasCode()).isFalse();
+        assertThat(scanner.scan("   ").hasCode()).isFalse();
+        assertThat(scanner.scan("'x'").hasCode()).isTrue();
+        assertThat(scanner.scan("select 1").hasCode()).isTrue();
+    }
+}
