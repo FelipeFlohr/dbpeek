@@ -64,25 +64,26 @@ class ConnectionSpecTest {
 
     @Test
     void rejectsNonPositiveTimeout() {
-        assertThatThrownBy(() -> ConnectionSpec.builder()
-                .url("jdbc:x").username("u").queryTimeout(Duration.ZERO).build())
+        assertThatThrownBy(() -> minimal().queryTimeout(Duration.ZERO).build())
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("queryTimeout");
     }
 
     @Test
     void rejectsNonPositiveMaxRows() {
-        assertThatThrownBy(() -> ConnectionSpec.builder()
-                .url("jdbc:x").username("u").maxRows(0).build())
+        assertThatThrownBy(() -> minimal().maxRows(0).build())
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("maxRows");
     }
 
     @Test
     void toStringDoesNotLeakPassword() {
-        ConnectionSpec spec = ConnectionSpec.builder()
-                .url("jdbc:x").username("u").password("hunter2").build();
+        ConnectionSpec spec = minimal().password("hunter2").build();
 
         assertThat(spec.toString()).doesNotContain("hunter2");
+    }
+
+    private static ConnectionSpec.ConnectionSpecBuilder minimal() {
+        return ConnectionSpec.builder().url("jdbc:x").username("u");
     }
 }
