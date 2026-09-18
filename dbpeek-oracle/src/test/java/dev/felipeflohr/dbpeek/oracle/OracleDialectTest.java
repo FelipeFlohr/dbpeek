@@ -1,0 +1,106 @@
+package dev.felipeflohr.dbpeek.oracle;
+
+import dev.felipeflohr.dbpeek.DbPeek;
+import dev.felipeflohr.dbpeek.api.ConnectionSpec;
+import dev.felipeflohr.dbpeek.api.DbPeekException;
+import dev.felipeflohr.dbpeek.api.ErrorKind;
+import dev.felipeflohr.dbpeek.api.QueryExecutionException;
+import dev.felipeflohr.dbpeek.api.ReadOnlyConnection;
+import dev.felipeflohr.dbpeek.api.Row;
+import dev.felipeflohr.dbpeek.testkit.AdminDatabase;
+import dev.felipeflohr.dbpeek.testkit.ContractSchema;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.oracle.OracleContainer;
+import org.testcontainers.utility.DockerImageName;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@Testcontainers
+class OracleDialectTest {
+
+    @Container
+    static final OracleContainer ORACLE = new OracleContainer(DockerImageName.parse("gvenzl/oracle-free").withTag("latest-faststart"));
+
+    private static AdminDatabase admin;
+
+    @BeforeAll
+    static void createSchema() {
+        admin = new AdminDatabase(new OracleFixture(ORACLE));
+        ContractSchema.create(admin);
+    }
+
+    @AfterAll
+    static void dropSchema() {
+        ContractSchema.drop(admin);
+    }
+
+    private static ReadOnlyConnection open() {
+        OracleFixture fixture = new OracleFixture(ORACLE);
+        ConnectionSpec spec = ConnectionSpec.builder()
+                .url(fixture.jdbcUrl()).username(fixture.username()).password(fixture.password()).build();
+        return DbPeek.open(spec, OracleDialect.INSTANCE);
+    }
+
+    @Test
+    void vendorTypesAreNormalized() {
+        try (ReadOnlyConnection conn = open()) {
+            Row row = conn.query("SELECT "
+                    + "TIMESTAMP '2024-01-02 03:04:05 +02:00' AS tz, "
+                    + "CAST(TIMESTAMP '2024-01-02 03:04:05' AS TIMESTAMP WITH LOCAL TIME ZONE) AS ltz, "
+                    + "INTERVAL '1-2' YEAR TO MONTH AS ym, "
+                    + "INTERVAL '3 04:05:06' DAY TO SECOND AS ds, "
+                    + "TO_CLOB('big text') AS c, "
+                    + "UTL_RAW.CAST_TO_RAW('ab') AS r, "
+                    + "SYSDATE AS d "
+                    + "FROM DUAL"
+            ).rows().get(0);
+
+            assertThat(row.get("tz")).isEqualTo(OffsetDateTime.of(2024, 1, 2, 3, 4, 5, 0, ZoneOffset.ofHours(2)));
+            assertThat(row.get("ltz")).isInstanceOf(LocalDateTime.class);
+            assertThat(row.get("ym")).isEqualTo("1-2");
+            assertThat(row.get("ds")).asString().startsWith("3 4:5:6");
+            assertThat(row.get("c")).isEqualTo("big text");
+            assertThat(row.get("r")).isEqualTo(new byte[]{'a', 'b'});
+            assertThat(row.get("d")).isInstanceOf(LocalDateTime.class);
+        }
+    }
+
+    @Test
+    void numbersArriveAsBigDecimal() {
+        try (ReadOnlyConnection conn = open()) {
+            Row row = conn.query("SELECT id FROM dbpeek_people WHERE id = 1").rows().get(0);
+
+            assertThat(row.get("id")).isInstanceOf(BigDecimal.class);
+        }
+    }
+
+    @Test
+    void invalidIdentifierIsClassified() {
+        try (ReadOnlyConnection conn = open()) {
+            assertThatThrownBy(() -> conn.query("SELECT nope FROM dbpeek_people"))
+                    .isInstanceOf(QueryExecutionException.class)
+                    .extracting("kind", "vendorCode").containsExactly(ErrorKind.UNKNOWN_IDENTIFIER, 904);
+        }
+    }
+
+    @Test
+    void explainPlanNeverWritesThePlanTable() {
+        try (ReadOnlyConnection conn = open()) {
+            assertThatThrownBy(() -> conn.query("EXPLAIN PLAN FOR SELECT id FROM dbpeek_people"))
+                    .isInstanceOf(DbPeekException.class);
+        }
+        if (admin.tableExists("plan_table")) {
+            assertThat(admin.count("SELECT COUNT(*) FROM plan_table")).isZero();
+        }
+    }
+}
