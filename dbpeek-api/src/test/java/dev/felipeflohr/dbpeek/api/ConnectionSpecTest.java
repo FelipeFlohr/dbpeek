@@ -70,6 +70,13 @@ class ConnectionSpecTest {
     }
 
     @Test
+    void rejectsNegativeTimeout() {
+        assertThatThrownBy(() -> minimal().queryTimeout(Duration.ofSeconds(-1)).build())
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("queryTimeout");
+    }
+
+    @Test
     void rejectsNonPositiveMaxRows() {
         assertThatThrownBy(() -> minimal().maxRows(0).build())
                 .isInstanceOf(IllegalArgumentException.class)

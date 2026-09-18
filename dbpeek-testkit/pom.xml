@@ -11,6 +11,10 @@
 
     <artifactId>dbpeek-testkit</artifactId>
 
+    <properties>
+        <jacoco.skip>true</jacoco.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>org.projectlombok</groupId>
