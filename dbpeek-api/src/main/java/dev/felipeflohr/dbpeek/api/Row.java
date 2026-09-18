@@ -2,6 +2,8 @@ package dev.felipeflohr.dbpeek.api;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -18,6 +20,8 @@ public record Row(List<Column> columns, List<@Nullable Object> values) {
                     "row has " + values.size() + " values for " + columns.size() + " columns"
             );
         }
+        columns = List.copyOf(columns);
+        values = Collections.unmodifiableList(new ArrayList<>(values));
     }
 
     /**

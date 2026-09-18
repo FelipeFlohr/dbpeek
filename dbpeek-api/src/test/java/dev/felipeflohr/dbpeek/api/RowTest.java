@@ -3,6 +3,7 @@ package dev.felipeflohr.dbpeek.api;
 import org.junit.jupiter.api.Test;
 
 import java.sql.Types;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -52,5 +53,19 @@ class RowTest {
     void rejectsMismatchedSizes() {
         assertThatThrownBy(() -> new Row(COLUMNS, List.of(1)))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void isIsolatedFromTheListsItWasBuiltFrom() {
+        List<Column> columns = new ArrayList<>(COLUMNS);
+        List<Object> values = new ArrayList<>(Arrays.asList(1, "Ada"));
+        Row row = new Row(columns, values);
+
+        values.set(1, "changed");
+        columns.clear();
+
+        assertThat(row.get("name")).isEqualTo("Ada");
+        assertThat(row.columns()).hasSize(2);
+        assertThat(row.values()).isUnmodifiable();
     }
 }
