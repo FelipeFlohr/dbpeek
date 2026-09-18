@@ -60,6 +60,19 @@ class LexicalGuardTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {
+            "select $$'$$; select pg_terminate_backend(1)",
+            "select '; drop table t",
+            "select \"unterminated",
+    })
+    void rejectsUnterminatedLiteralsThatCouldHideASecondStatement(String sql) {
+        assertThatThrownBy(() -> guard.check(sql))
+                .isInstanceOf(QueryRejectedException.class)
+                .hasMessageContaining("unterminated")
+                .extracting("layer").isEqualTo(GuardLayer.LEXICAL);
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"", "   ", "-- nothing", "/* nothing */"})
     void rejectsEmptyStatements(String sql) {
         assertThatThrownBy(() -> guard.check(sql))

@@ -52,6 +52,7 @@ class SqlScannerTest {
             ";select 1",
             "select 1 /* a */ ; /* b */",
             "select 'a'; select 'b'",
+            "select 1 -- x\r; drop table t",
     })
     void detectsStatementSeparator(String sql) {
         assertThat(scanner.scan(sql).hasStatementSeparator()).isTrue();
@@ -77,6 +78,30 @@ class SqlScannerTest {
     void doesNotNestBlockComments() {
         // A nesting scanner would treat the whole tail as one comment and miss the separator.
         assertThat(scanner.scan("select 1 /* /* */ ; drop table t */").hasStatementSeparator()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "select '; unterminated",
+            "select \"unterminated",
+            "select `unterminated",
+            "select 'it''s still open",
+            "select $$'$$; select pg_terminate_backend(1)",
+    })
+    void reportsUnterminatedLiterals(String sql) {
+        assertThat(scanner.scan(sql).hasUnterminatedLiteral()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "select 1",
+            "select 'closed'",
+            "select \"closed\" from t",
+            "select 'it''s fine' from t",
+            "select 1 /* unterminated block",
+    })
+    void reportsNoUnterminatedLiteralWhenEveryQuoteIsClosed(String sql) {
+        assertThat(scanner.scan(sql).hasUnterminatedLiteral()).isFalse();
     }
 
     @Test

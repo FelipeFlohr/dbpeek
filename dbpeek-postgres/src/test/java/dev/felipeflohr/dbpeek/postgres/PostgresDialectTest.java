@@ -60,6 +60,8 @@ class PostgresDialectTest {
             "SELECT set_config('dbpeek.x', '1', true)",
             "SELECT (SELECT pg_reload_conf())",
             "SELECT 1 UNION ALL SELECT CASE WHEN pg_cancel_backend(1) THEN 1 ELSE 0 END",
+            "SELECT \"pg_terminate_backend\"(1)",
+            "SELECT pg_catalog.\"pg_read_file\"('/etc/hostname')",
     })
     void forbiddenFunctionsAreRejectedBeforeReachingTheDatabase(String sql) {
         try (ReadOnlyConnection conn = open()) {

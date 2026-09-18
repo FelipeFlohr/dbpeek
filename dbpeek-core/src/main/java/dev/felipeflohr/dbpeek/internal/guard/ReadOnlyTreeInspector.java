@@ -12,6 +12,7 @@ import net.sf.jsqlparser.statement.select.Values;
 import net.sf.jsqlparser.statement.select.WithItem;
 import lombok.RequiredArgsConstructor;
 import net.sf.jsqlparser.util.TablesNamesFinder;
+import org.jspecify.annotations.Nullable;
 
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -34,6 +35,9 @@ final class ReadOnlyTreeInspector extends TablesNamesFinder<Void> {
         checkLockingClause(select);
         if (select.getIntoTables() != null && !select.getIntoTables().isEmpty()) {
             violations.add("SELECT ... INTO is not allowed");
+        }
+        if (select.getMySqlSelectIntoClause() != null) {
+            violations.add("SELECT ... INTO OUTFILE/DUMPFILE is not allowed");
         }
         return super.visit(select, context);
     }
@@ -83,7 +87,10 @@ final class ReadOnlyTreeInspector extends TablesNamesFinder<Void> {
         }
     }
 
-    private void checkFunction(String qualifiedName) {
+    private void checkFunction(@Nullable String qualifiedName) {
+        if (qualifiedName == null) {
+            return;
+        }
         String name = unqualified(qualifiedName);
         if (lowerCaseForbiddenFunctions.contains(name)) {
             violations.add("function '" + name + "' is not allowed");
@@ -91,6 +98,21 @@ final class ReadOnlyTreeInspector extends TablesNamesFinder<Void> {
     }
 
     private static String unqualified(String qualifiedName) {
-        return qualifiedName.substring(qualifiedName.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+        String lastSegment = qualifiedName.substring(qualifiedName.lastIndexOf('.') + 1);
+        return unquote(lastSegment).toLowerCase(Locale.ROOT);
+    }
+
+    private static String unquote(String identifier) {
+        if (identifier.length() >= 2) {
+            char first = identifier.charAt(0);
+            char last = identifier.charAt(identifier.length() - 1);
+            if (first == '"' && last == '"') {
+                return identifier.substring(1, identifier.length() - 1).replace("\"\"", "\"");
+            }
+            if ((first == '`' && last == '`') || (first == '[' && last == ']')) {
+                return identifier.substring(1, identifier.length() - 1);
+            }
+        }
+        return identifier;
     }
 }

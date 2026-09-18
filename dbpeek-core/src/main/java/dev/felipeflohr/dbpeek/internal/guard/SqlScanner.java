@@ -10,6 +10,7 @@ final class SqlScanner {
         Optional<String> firstKeyword = Optional.empty();
         boolean separatorFound = false;
         boolean codeSeen = false;
+        boolean unterminatedLiteral = false;
 
         while (cursor.hasMore()) {
             if (cursor.at("--")) {
@@ -17,7 +18,9 @@ final class SqlScanner {
             } else if (cursor.at("/*")) {
                 cursor.skipBlockComment();
             } else if (cursor.atQuote()) {
-                cursor.skipQuoted();
+                if (!cursor.skipQuoted()) {
+                    unterminatedLiteral = true;
+                }
                 codeSeen = true;
             } else if (cursor.at(";")) {
                 separatorFound = true;
@@ -32,7 +35,7 @@ final class SqlScanner {
                 cursor.advance(1);
             }
         }
-        return new LexicalScan(firstKeyword, separatorFound, codeSeen);
+        return new LexicalScan(firstKeyword, separatorFound, codeSeen, unterminatedLiteral);
     }
 
     private static final class Cursor {
@@ -69,7 +72,9 @@ final class SqlScanner {
         }
 
         void skipLineComment() {
-            int end = text.indexOf('\n', position);
+            int newline = text.indexOf('\n', position);
+            int carriageReturn = text.indexOf('\r', position);
+            int end = (newline < 0) ? carriageReturn : (carriageReturn < 0 ? newline : Math.min(newline, carriageReturn));
             position = end < 0 ? text.length() : end + 1;
         }
 
@@ -78,7 +83,7 @@ final class SqlScanner {
             position = end < 0 ? text.length() : end + 2;
         }
 
-        void skipQuoted() {
+        boolean skipQuoted() {
             char quote = text.charAt(position);
             position++;
             while (hasMore()) {
@@ -88,9 +93,10 @@ final class SqlScanner {
                     position += 2;
                 } else {
                     position++;
-                    return;
+                    return true;
                 }
             }
+            return false;
         }
 
         String readWord() {

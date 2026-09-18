@@ -86,6 +86,8 @@ class SyntaxGuardTest {
             "WITH x AS (INSERT INTO t VALUES (1) RETURNING id) SELECT id FROM x",
             "WITH x AS (SELECT 1 AS a), y AS (UPDATE t SET a = 1 RETURNING a) SELECT a FROM x",
             "SELECT * FROM (WITH w AS (DELETE FROM t RETURNING id) SELECT id FROM w) s",
+            "SELECT * FROM t INTO OUTFILE '/tmp/x'",
+            "SELECT * FROM t INTO DUMPFILE '/tmp/x'",
     })
     void rejectsWritingOrLockingConstructsAnywhereInTheTree(String sql) {
         assertThatThrownBy(() -> guard.check(sql))
@@ -109,6 +111,10 @@ class SyntaxGuardTest {
             "SELECT * FROM t ORDER BY pg_sleep(1)",
             "SELECT * FROM t GROUP BY id HAVING count(pg_sleep(1)) > 0",
             "EXPLAIN SELECT pg_sleep(1)",
+            "SELECT \"pg_sleep\"(1)",
+            "SELECT `pg_sleep`(1)",
+            "SELECT public.\"pg_sleep\"(1)",
+            "SELECT \"PG_SLEEP\"(1)",
     })
     void rejectsForbiddenFunctionsAnywhereInTheTree(String sql) {
         assertThatThrownBy(() -> guard.check(sql))

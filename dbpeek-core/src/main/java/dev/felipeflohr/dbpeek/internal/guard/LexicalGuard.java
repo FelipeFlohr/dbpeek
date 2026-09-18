@@ -14,6 +14,9 @@ public final class LexicalGuard implements QueryGuard {
     @Override
     public void check(String sql) {
         LexicalScan scan = scanner.scan(sql);
+        if (scan.hasUnterminatedLiteral()) {
+            throw reject("statement contains an unterminated string or quoted identifier");
+        }
         if (scan.hasStatementSeparator()) {
             throw reject("only one statement per query is allowed; found ';' outside literals and comments");
         }
