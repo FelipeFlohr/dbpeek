@@ -25,7 +25,6 @@ class SyntaxGuardTest {
             "EXPLAIN SELECT 1",
             "EXPLAIN ANALYZE SELECT 1",
             "SHOW search_path",
-            "SHOW TABLES",
             "SELECT 1::int, 'a'::text",
             "SELECT /*+ FULL(t) */ * FROM t",
             "SELECT * FROM t OFFSET 5 ROWS FETCH FIRST 10 ROWS ONLY",
@@ -35,8 +34,6 @@ class SyntaxGuardTest {
             "SELECT * FROM t FOR READ ONLY",
             "SELECT * FROM t FOR FETCH ONLY",
             "SELECT * FROM t -- trailing comment",
-            "SHOW COLUMNS FROM t",
-            "SHOW INDEX FROM t",
     })
     void allowsReadOnlyTrees(String sql) {
         assertThatCode(() -> guard.check(sql)).doesNotThrowAnyException();
@@ -66,6 +63,11 @@ class SyntaxGuardTest {
             "EXPLAIN ANALYZE INSERT INTO t VALUES (1)",
             "EXPLAIN DELETE FROM t",
             "DESCRIBE t",
+            "SHOW TABLES",
+            "SHOW COLUMNS FROM t",
+            "SHOW INDEX FROM t",
+            "SHOW TABLES WHERE pg_sleep(1) = 1",
+            "SHOW TABLES LIKE pg_sleep(1)",
     })
     void rejectsRootsThatAreNotReads(String sql) {
         assertThatThrownBy(() -> guard.check(sql))

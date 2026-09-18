@@ -5,12 +5,9 @@ import dev.felipeflohr.dbpeek.api.QueryRejectedException;
 import net.sf.jsqlparser.JSQLParserException;
 import net.sf.jsqlparser.parser.CCJSqlParserUtil;
 import net.sf.jsqlparser.statement.ExplainStatement;
-import net.sf.jsqlparser.statement.ShowColumnsStatement;
 import net.sf.jsqlparser.statement.ShowStatement;
 import net.sf.jsqlparser.statement.Statement;
 import net.sf.jsqlparser.statement.select.Select;
-import net.sf.jsqlparser.statement.show.ShowIndexStatement;
-import net.sf.jsqlparser.statement.show.ShowTablesStatement;
 
 import java.util.List;
 import java.util.Locale;
@@ -33,19 +30,10 @@ public final class SyntaxGuard implements QueryGuard {
         if (!isReadStatement(statement)) {
             throw reject("statement type " + describe(statement) + " is not allowed");
         }
-        if (!supportsTreeInspection(statement)) {
-            return;
-        }
         List<String> violations = new ReadOnlyTreeInspector(forbiddenFunctions).inspect(statement);
         if (!violations.isEmpty()) {
             throw reject(String.join("; ", violations));
         }
-    }
-
-    private static boolean supportsTreeInspection(Statement statement) {
-        return !(statement instanceof ShowTablesStatement)
-                && !(statement instanceof ShowColumnsStatement)
-                && !(statement instanceof ShowIndexStatement);
     }
 
     private static Statement parse(String sql) {
@@ -60,11 +48,7 @@ public final class SyntaxGuard implements QueryGuard {
         if (statement instanceof ExplainStatement explain) {
             return explain.getStatement() instanceof Select;
         }
-        return statement instanceof Select
-                || statement instanceof ShowStatement
-                || statement instanceof ShowTablesStatement
-                || statement instanceof ShowColumnsStatement
-                || statement instanceof ShowIndexStatement;
+        return statement instanceof Select || statement instanceof ShowStatement;
     }
 
     private static String describe(Statement statement) {
