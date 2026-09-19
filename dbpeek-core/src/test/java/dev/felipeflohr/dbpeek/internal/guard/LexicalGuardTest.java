@@ -23,6 +23,7 @@ class LexicalGuardTest {
             "  -- comment\n  select 1",
             "/* comment */ select 1",
             "(select 1)",
+            "select $$it's a valid string; with a semicolon inside$$",
     })
     void allowsReadStatements(String sql) {
         assertThatCode(() -> guard.check(sql)).doesNotThrowAnyException();
@@ -52,16 +53,22 @@ class LexicalGuardTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"select 1; drop table t", "select 1;", "select 1 /* a */ ; /* b */"})
+    @ValueSource(strings = {
+            "select 1; drop table t",
+            "select 1;",
+            "select 1 /* a */ ; /* b */",
+            "select $$'$$; select pg_terminate_backend(1)",
+            "select $$'$$; select pg_terminate_backend(1) --'",
+    })
     void rejectsAnyStatementSeparator(String sql) {
         assertThatThrownBy(() -> guard.check(sql))
                 .isInstanceOf(QueryRejectedException.class)
-                .hasMessageContaining("';'");
+                .hasMessageContaining("';'")
+                .extracting("layer").isEqualTo(GuardLayer.LEXICAL);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "select $$'$$; select pg_terminate_backend(1)",
             "select '; drop table t",
             "select \"unterminated",
     })

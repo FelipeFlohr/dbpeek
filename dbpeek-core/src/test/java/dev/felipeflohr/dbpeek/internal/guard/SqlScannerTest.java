@@ -53,6 +53,12 @@ class SqlScannerTest {
             "select 1 /* a */ ; /* b */",
             "select 'a'; select 'b'",
             "select 1 -- x\r; drop table t",
+            "select $$'$$; select pg_terminate_backend(1)",
+            "select $$'$$; select pg_terminate_backend(1) --'",
+            "select $$'$$; select pg_terminate_backend(1) /* ' */",
+            "select $$'$$; select pg_read_file('/etc/hostname') --'",
+            "select $$'$$; select lo_export(1,'/tmp/x') --'",
+            "select $$'$$; drop table t --'",
     })
     void detectsStatementSeparator(String sql) {
         assertThat(scanner.scan(sql).hasStatementSeparator()).isTrue();
@@ -69,6 +75,8 @@ class SqlScannerTest {
             "select 1 /* ; */",
             "select 1 /* ; unterminated",
             "select '; unterminated",
+            "select $$it's a valid string; with a semicolon inside$$",
+            "select $my_tag$it is a valid string; with a semicolon inside$my_tag$",
     })
     void ignoresSeparatorsInsideLiteralsAndComments(String sql) {
         assertThat(scanner.scan(sql).hasStatementSeparator()).isFalse();
@@ -86,7 +94,8 @@ class SqlScannerTest {
             "select \"unterminated",
             "select `unterminated",
             "select 'it''s still open",
-            "select $$'$$; select pg_terminate_backend(1)",
+            "select $$ unterminated",
+            "select $tag$ unterminated",
     })
     void reportsUnterminatedLiterals(String sql) {
         assertThat(scanner.scan(sql).hasUnterminatedLiteral()).isTrue();
@@ -99,9 +108,21 @@ class SqlScannerTest {
             "select \"closed\" from t",
             "select 'it''s fine' from t",
             "select 1 /* unterminated block",
+            "select $$it's a valid string; with a semicolon inside$$",
+            "select $my_tag$it is a valid string; with a semicolon inside$my_tag$",
     })
     void reportsNoUnterminatedLiteralWhenEveryQuoteIsClosed(String sql) {
         assertThat(scanner.scan(sql).hasUnterminatedLiteral()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"select 1 $ from t", "select 1 $", "select 1 $notatag"})
+    void treatsALoneDollarSignAsOrdinaryCode(String sql) {
+        LexicalScan scan = scanner.scan(sql);
+        assertThat(scan.hasCode()).isTrue();
+        assertThat(scan.hasStatementSeparator()).isFalse();
+        assertThat(scan.hasUnterminatedLiteral()).isFalse();
+        assertThat(scan.firstKeyword()).contains("SELECT");
     }
 
     @Test

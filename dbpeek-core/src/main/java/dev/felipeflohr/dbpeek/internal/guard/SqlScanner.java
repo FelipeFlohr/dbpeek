@@ -22,6 +22,17 @@ final class SqlScanner {
                     unterminatedLiteral = true;
                 }
                 codeSeen = true;
+            } else if (cursor.at("$")) {
+                Optional<String> tag = cursor.tryReadDollarTag();
+                if (tag.isPresent()) {
+                    if (!cursor.skipDollarQuoted(tag.get())) {
+                        unterminatedLiteral = true;
+                    }
+                    codeSeen = true;
+                } else {
+                    codeSeen = true;
+                    cursor.advance(1);
+                }
             } else if (cursor.at(";")) {
                 separatorFound = true;
                 cursor.advance(1);
@@ -99,6 +110,29 @@ final class SqlScanner {
             return false;
         }
 
+        Optional<String> tryReadDollarTag() {
+            int start = position;
+            int i = start + 1;
+            while (i < text.length() && isTagChar(text.charAt(i))) {
+                i++;
+            }
+            if (i < text.length() && text.charAt(i) == '$') {
+                return Optional.of(text.substring(start, i + 1));
+            }
+            return Optional.empty();
+        }
+
+        boolean skipDollarQuoted(String tag) {
+            position += tag.length();
+            int close = text.indexOf(tag, position);
+            if (close < 0) {
+                position = text.length();
+                return false;
+            }
+            position = close + tag.length();
+            return true;
+        }
+
         String readWord() {
             int start = position;
             while (hasMore() && isWordChar(text.charAt(position))) {
@@ -108,6 +142,10 @@ final class SqlScanner {
         }
 
         private static boolean isWordChar(char c) {
+            return Character.isLetterOrDigit(c) || c == '_';
+        }
+
+        private static boolean isTagChar(char c) {
             return Character.isLetterOrDigit(c) || c == '_';
         }
     }
