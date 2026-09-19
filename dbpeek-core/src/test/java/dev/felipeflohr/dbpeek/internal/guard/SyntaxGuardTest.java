@@ -14,6 +14,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SyntaxGuardTest {
 
     private final SyntaxGuard guard = new SyntaxGuard(Set.of("pg_terminate_backend", "dblink", "set_config", "pg_sleep"));
+    private final SyntaxGuard packageGuard = new SyntaxGuard(Set.of("pg_sleep", "utl_http.request"));
 
     @ParameterizedTest
     @ValueSource(strings = {
@@ -175,5 +176,54 @@ class SyntaxGuardTest {
 
         assertThatThrownBy(() -> upperCased.check("select pg_sleep(1)"))
                 .isInstanceOf(QueryRejectedException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT UTL_HTTP.REQUEST('http://x') FROM DUAL",
+            "SELECT utl_http.request('http://x') FROM DUAL",
+            "SELECT SYS.UTL_HTTP.REQUEST('http://x') FROM DUAL",
+            "SELECT \"UTL_HTTP\".\"REQUEST\"('http://x') FROM DUAL",
+            "SELECT \"SYS\".\"UTL_HTTP\".\"REQUEST\"('http://x') FROM DUAL",
+            "SELECT SYS.\"utl_http\".REQUEST('http://x') FROM DUAL",
+            "SELECT u&\"utl_h\\0074tp\".\"REQUEST\"('http://x') FROM DUAL",
+            "SELECT * FROM t WHERE c = (SELECT UTL_HTTP.REQUEST('http://x') FROM DUAL)",
+    })
+    void rejectsPackageQualifiedForbiddenFunctions(String sql) {
+        assertThatThrownBy(() -> packageGuard.check(sql))
+                .isInstanceOf(QueryRejectedException.class)
+                .hasMessageContaining("function")
+                .extracting("layer").isEqualTo(GuardLayer.SYNTAX);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT REQUEST('http://x') FROM DUAL",
+            "SELECT \"REQUEST\"('http://x') FROM DUAL",
+            "SELECT MY_UTIL.REQUEST('http://x') FROM DUAL",
+            "SELECT UTL_HTTP.GET_DETAILED_SQLCODE() FROM DUAL",
+            "SELECT \"my.utl_http\".REQUEST('http://x') FROM DUAL",
+    })
+    void qualifiedEntriesNeverMatchWithoutTheirQualification(String sql) {
+        assertThatCode(() -> packageGuard.check(sql)).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT pg_sleep(1)",
+            "SELECT public.pg_sleep(1)",
+            "SELECT a.b.pg_sleep(1)",
+    })
+    void unqualifiedEntriesStillMatchTheLastSegmentAtAnyDepth(String sql) {
+        assertThatThrownBy(() -> packageGuard.check(sql))
+                .isInstanceOf(QueryRejectedException.class)
+                .hasMessageContaining("function");
+    }
+
+    @Test
+    void namesTheWholeQualifiedCallInTheViolation() {
+        assertThatThrownBy(() -> packageGuard.check("SELECT SYS.UTL_HTTP.REQUEST('http://x') FROM DUAL"))
+                .isInstanceOf(QueryRejectedException.class)
+                .hasMessageContaining("function 'sys.utl_http.request' is not allowed");
     }
 }

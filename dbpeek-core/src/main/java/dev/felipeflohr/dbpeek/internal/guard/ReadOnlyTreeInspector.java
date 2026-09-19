@@ -14,20 +14,25 @@ import net.sf.jsqlparser.statement.select.SetOperationList;
 import net.sf.jsqlparser.statement.select.TableFunction;
 import net.sf.jsqlparser.statement.select.Values;
 import net.sf.jsqlparser.statement.select.WithItem;
-import lombok.RequiredArgsConstructor;
 import net.sf.jsqlparser.util.TablesNamesFinder;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-@RequiredArgsConstructor
 final class ReadOnlyTreeInspector extends TablesNamesFinder<Void> {
 
-    private final Set<String> lowerCaseForbiddenFunctions;
+    private final List<List<String>> forbiddenSegments;
     private final Set<String> violations = new LinkedHashSet<>();
+
+    ReadOnlyTreeInspector(Set<String> lowerCaseForbiddenFunctions) {
+        this.forbiddenSegments = lowerCaseForbiddenFunctions.stream()
+                .map(ReadOnlyTreeInspector::split)
+                .toList();
+    }
 
     List<String> inspect(Statement statement) {
         getTables(statement);
@@ -128,29 +133,76 @@ final class ReadOnlyTreeInspector extends TablesNamesFinder<Void> {
         if (qualifiedName == null) {
             return;
         }
-        String name = unqualified(qualifiedName);
-        if (lowerCaseForbiddenFunctions.contains(name)) {
-            violations.add("function '" + name + "' is not allowed");
+        List<String> called = normalizedSegments(qualifiedName);
+        for (List<String> forbidden : forbiddenSegments) {
+            if (endsWith(called, forbidden)) {
+                violations.add("function '" + String.join(".", called) + "' is not allowed");
+                return;
+            }
         }
     }
 
-    private static String unqualified(String qualifiedName) {
-        String lastSegment = qualifiedName.substring(qualifiedName.lastIndexOf('.') + 1);
-        return decodeUnicodeEscapes(unquote(lastSegment)).toLowerCase(Locale.ROOT);
+    private static boolean endsWith(List<String> called, List<String> forbidden) {
+        int offset = called.size() - forbidden.size();
+        if (offset < 0) {
+            return false;
+        }
+        for (int index = 0; index < forbidden.size(); index++) {
+            if (!called.get(offset + index).equals(forbidden.get(index))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static List<String> normalizedSegments(String qualifiedName) {
+        List<String> normalized = new ArrayList<>();
+        for (String segment : split(qualifiedName)) {
+            normalized.add(decodeUnicodeEscapes(unquote(segment)).toLowerCase(Locale.ROOT));
+        }
+        return normalized;
+    }
+
+    private static List<String> split(String qualifiedName) {
+        List<String> segments = new ArrayList<>();
+        StringBuilder segment = new StringBuilder();
+        char closingDelimiter = 0;
+        for (int index = 0; index < qualifiedName.length(); index++) {
+            char character = qualifiedName.charAt(index);
+            if (closingDelimiter != 0) {
+                if (character == closingDelimiter) {
+                    closingDelimiter = 0;
+                }
+            } else if (closingDelimiterOf(character) != 0) {
+                closingDelimiter = closingDelimiterOf(character);
+            } else if (character == '.') {
+                segments.add(segment.toString());
+                segment.setLength(0);
+                continue;
+            }
+            segment.append(character);
+        }
+        segments.add(segment.toString());
+        return segments;
     }
 
     private static String unquote(String identifier) {
-        if (identifier.length() >= 2) {
-            char first = identifier.charAt(0);
-            char last = identifier.charAt(identifier.length() - 1);
-            if (first == '"' && last == '"') {
-                return identifier.substring(1, identifier.length() - 1).replace("\"\"", "\"");
-            }
-            if ((first == '`' && last == '`') || (first == '[' && last == ']')) {
-                return identifier.substring(1, identifier.length() - 1);
-            }
+        if (identifier.length() < 2) {
+            return identifier;
         }
-        return identifier;
+        char first = identifier.charAt(0);
+        if (closingDelimiterOf(first) != identifier.charAt(identifier.length() - 1)) {
+            return identifier;
+        }
+        String inner = identifier.substring(1, identifier.length() - 1);
+        return first == '"' ? inner.replace("\"\"", "\"") : inner;
+    }
+
+    private static char closingDelimiterOf(char opening) {
+        if (opening == '"' || opening == '`') {
+            return opening;
+        }
+        return opening == '[' ? ']' : 0;
     }
 
     private static String decodeUnicodeEscapes(String identifier) {
