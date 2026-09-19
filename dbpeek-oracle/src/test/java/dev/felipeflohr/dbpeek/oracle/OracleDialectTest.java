@@ -5,6 +5,7 @@ import dev.felipeflohr.dbpeek.api.ConnectionSpec;
 import dev.felipeflohr.dbpeek.api.DbPeekException;
 import dev.felipeflohr.dbpeek.api.ErrorKind;
 import dev.felipeflohr.dbpeek.api.QueryExecutionException;
+import dev.felipeflohr.dbpeek.api.QueryRejectedException;
 import dev.felipeflohr.dbpeek.api.ReadOnlyConnection;
 import dev.felipeflohr.dbpeek.api.Row;
 import dev.felipeflohr.dbpeek.testkit.AdminDatabase;
@@ -12,6 +13,8 @@ import dev.felipeflohr.dbpeek.testkit.ContractSchema;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.oracle.OracleContainer;
@@ -90,6 +93,35 @@ class OracleDialectTest {
             assertThatThrownBy(() -> conn.query("SELECT nope FROM dbpeek_people"))
                     .isInstanceOf(QueryExecutionException.class)
                     .extracting("kind", "vendorCode").containsExactly(ErrorKind.UNKNOWN_IDENTIFIER, 904);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT UTL_HTTP.REQUEST('http://127.0.0.1:1/') FROM DUAL",
+            "SELECT SYS.UTL_HTTP.REQUEST('http://127.0.0.1:1/') FROM DUAL",
+            "SELECT \"UTL_HTTP\".\"REQUEST\"('http://127.0.0.1:1/') FROM DUAL",
+            "SELECT UTL_INADDR.GET_HOST_ADDRESS('localhost') FROM DUAL",
+            "SELECT DBMS_LOCK.REQUEST(424242) FROM DUAL",
+            "SELECT DBMS_XMLGEN.GETXML('SELECT name FROM dbpeek_people') FROM DUAL",
+            "SELECT DBMS_PIPE.RECEIVE_MESSAGE('dbpeek', 10) FROM DUAL",
+            "SELECT HTTPURITYPE('http://127.0.0.1:1/').GETCLOB() FROM DUAL",
+            "SELECT id FROM dbpeek_people WHERE UTL_INADDR.GET_HOST_NAME('127.0.0.1') IS NOT NULL",
+    })
+    void forbiddenFunctionsAreRejectedBeforeReachingTheDatabase(String sql) {
+        try (ReadOnlyConnection conn = open()) {
+            assertThatThrownBy(() -> conn.query(sql))
+                    .isInstanceOf(QueryRejectedException.class)
+                    .hasMessageContaining("function");
+        }
+    }
+
+    @Test
+    void userDefinedFunctionsSharingASystemPackageMemberNameStayAllowed() {
+        try (ReadOnlyConnection conn = open()) {
+            assertThatThrownBy(() -> conn.query("SELECT REQUEST('x') FROM DUAL"))
+                    .isInstanceOf(QueryExecutionException.class)
+                    .extracting("kind").isEqualTo(ErrorKind.UNKNOWN_IDENTIFIER);
         }
     }
 
