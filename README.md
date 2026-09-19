@@ -140,3 +140,24 @@ mvn verify
 
 `verify` also runs JaCoCo and fails any production module below 90% line or 85% branch coverage.
 Reports land in `<module>/target/site/jacoco/index.html`.
+
+## Releasing
+
+Versions follow [SemVer](https://semver.org). While the API is still being validated the project stays on
+`0.x`, where a minor release may break compatibility.
+
+A release is cut by tagging a commit on `master`:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The `Release` workflow checks that the tag is `vX.Y.Z` or `vX.Y.Z-suffix` and that the commit is on
+`master`, runs `mvn deploy -Drevision=<version>` (which re-runs the tests and the coverage gate),
+publishes every module to GitHub Packages and creates the GitHub Release. A suffix such as `-rc.1` marks
+it as a pre-release. `master` itself keeps a `-SNAPSHOT` `<revision>` and never publishes.
+
+If publishing fails part-way, some modules may already be published. Recover manually: delete the partial
+package versions under the repository's *Packages*, suspend the `protect-release-tags` ruleset, delete the
+tag with `git push origin :refs/tags/vX.Y.Z`, re-enable the ruleset and tag again.
