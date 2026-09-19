@@ -93,6 +93,12 @@ class PostgresDialectTest {
             "SELECT dblink_cancel_query('c')",
             "SELECT dblink_error_message('c')",
             "SELECT dblink_connect_u('dbname=x')",
+            "SELECT query_to_xml('select 1', false, true, '')",
+            "SELECT table_to_xml('t', false, true, '')",
+            "SELECT pg_create_physical_replication_slot('x')",
+            "SELECT pg_try_advisory_lock_shared(1)",
+            "SELECT pg_advisory_unlock_all()",
+            "SELECT * FROM pg_ls_logdir()",
     })
     void forbiddenFunctionsAreRejectedBeforeReachingTheDatabase(String sql) {
         try (ReadOnlyConnection conn = open()) {
@@ -111,6 +117,26 @@ class PostgresDialectTest {
         }
 
         assertThat(admin.count("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory'")).isZero();
+    }
+
+    @Test
+    void sqlExecutingXmlFunctionsCannotSmuggleAnotherForbiddenFunction() {
+        try (ReadOnlyConnection conn = open()) {
+            assertThatThrownBy(() -> conn.query("SELECT query_to_xml('SELECT pg_sleep(0)', false, true, '')"))
+                    .isInstanceOf(QueryRejectedException.class)
+                    .hasMessageContaining("function");
+        }
+    }
+
+    @Test
+    void replicationSlotIsRejectedAndNeverCreatedOnTheServer() {
+        try (ReadOnlyConnection conn = open()) {
+            assertThatThrownBy(() -> conn.query("SELECT pg_create_physical_replication_slot('dbpeek_test_slot')"))
+                    .isInstanceOf(QueryRejectedException.class)
+                    .hasMessageContaining("function");
+        }
+
+        assertThat(admin.count("SELECT COUNT(*) FROM pg_replication_slots WHERE slot_name = 'dbpeek_test_slot'")).isZero();
     }
 
     @Test
