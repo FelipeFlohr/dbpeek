@@ -34,6 +34,13 @@ class SyntaxGuardTest {
             "SELECT * FROM t FOR READ ONLY",
             "SELECT * FROM t FOR FETCH ONLY",
             "SELECT * FROM t -- trailing comment",
+            "SELECT next_run, value FROM t WHERE for_id = 1",
+            "SELECT max(x) OVER (PARTITION BY y ORDER BY z) FROM t",
+            "SELECT row_number() OVER (ORDER BY z) FROM t",
+            "SELECT now() AT TIME ZONE 'utc' FROM t",
+            "SELECT substring(name FROM 1 FOR 3) FROM t",
+            "SELECT string_agg(a, ',' ORDER BY b) FROM t",
+            "SELECT prediction(a COST MODEL) FROM t",
     })
     void allowsReadOnlyTrees(String sql) {
         assertThatCode(() -> guard.check(sql)).doesNotThrowAnyException();
@@ -88,6 +95,9 @@ class SyntaxGuardTest {
             "SELECT * FROM (WITH w AS (DELETE FROM t RETURNING id) SELECT id FROM w) s",
             "SELECT * FROM t INTO OUTFILE '/tmp/x'",
             "SELECT * FROM t INTO DUMPFILE '/tmp/x'",
+            "SELECT NEXT VALUE FOR some_seq",
+            "SELECT NEXTVAL FOR some_seq",
+            "SELECT * FROM t WHERE id = NEXT VALUE FOR some_seq",
     })
     void rejectsWritingOrLockingConstructsAnywhereInTheTree(String sql) {
         assertThatThrownBy(() -> guard.check(sql))
@@ -116,6 +126,14 @@ class SyntaxGuardTest {
             "SELECT public.\"pg_sleep\"(1)",
             "SELECT \"PG_SLEEP\"(1)",
             "select $tag$plain text$tag$, pg_terminate_backend(1)",
+            "select max(x) over (partition by pg_sleep(1)) from (select 1 x) t",
+            "select string_agg(a, ',' order by pg_sleep(1)) from t",
+            "select substring('abc' from (select 1 where pg_sleep(1) is null))",
+            "select position((select 'a' where pg_sleep(1) is null) in 'abc')",
+            "select overlay('abc' placing 'x' from (select 1 where pg_sleep(1) is null))",
+            "select now() at time zone (select 'x' where pg_sleep(1) is null)",
+            "select f(1 opt pg_sleep(1)) from t",
+            "select max(x opt pg_sleep(1)) over (partition by y) from t",
     })
     void rejectsForbiddenFunctionsAnywhereInTheTree(String sql) {
         assertThatThrownBy(() -> guard.check(sql))
@@ -130,6 +148,18 @@ class SyntaxGuardTest {
                 .hasMessageContaining("FOR UPDATE")
                 .hasMessageContaining("INTO")
                 .hasMessageContaining("pg_sleep");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "select next value for some_seq",
+            "select nextval for some_seq",
+    })
+    void rejectsSequenceAdvancementInEveryDialect(String sql) {
+        assertThatThrownBy(() -> guard.check(sql))
+                .isInstanceOf(QueryRejectedException.class)
+                .hasMessageContaining("NEXT VALUE FOR")
+                .extracting("layer").isEqualTo(GuardLayer.SYNTAX);
     }
 
     @Test

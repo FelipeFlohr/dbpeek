@@ -1,6 +1,10 @@
 package dev.felipeflohr.dbpeek.internal.guard;
 
+import net.sf.jsqlparser.expression.AnalyticExpression;
+import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.expression.Function;
+import net.sf.jsqlparser.expression.NextValExpression;
+import net.sf.jsqlparser.expression.TimezoneExpression;
 import net.sf.jsqlparser.statement.Statement;
 import net.sf.jsqlparser.statement.select.ForMode;
 import net.sf.jsqlparser.statement.select.ParenthesedSelect;
@@ -71,6 +75,9 @@ final class ReadOnlyTreeInspector extends TablesNamesFinder<Void> {
     @Override
     public <S> Void visit(Function function, S context) {
         checkFunction(function.getName());
+        visitExpressions(function.getNamedParameters(), context);
+        visitOrderBy(function.getOrderByElements(), context);
+        visitKeywordArguments(function.getKeywordArguments(), context);
         return super.visit(function, context);
     }
 
@@ -78,6 +85,36 @@ final class ReadOnlyTreeInspector extends TablesNamesFinder<Void> {
     public <S> Void visit(TableFunction tableFunction, S context) {
         checkFunction(tableFunction.getFunction().getName());
         return super.visit(tableFunction, context);
+    }
+
+    @Override
+    public <S> Void visit(AnalyticExpression analytic, S context) {
+        visitExpressions(analytic.getPartitionExpressionList(), context);
+        visitKeywordArguments(analytic.getKeywordArguments(), context);
+        return super.visit(analytic, context);
+    }
+
+    @Override
+    public <S> Void visit(TimezoneExpression timezoneExpression, S context) {
+        for (Expression expression : timezoneExpression.getTimezoneExpressions()) {
+            expression.accept(this, context);
+        }
+        return super.visit(timezoneExpression, context);
+    }
+
+    @Override
+    public <S> Void visit(NextValExpression nextValExpression, S context) {
+        violations.add("NEXT VALUE FOR is not allowed");
+        return null;
+    }
+
+    private <S> void visitKeywordArguments(@Nullable List<Function.KeywordArgument> arguments, S context) {
+        if (arguments == null) {
+            return;
+        }
+        for (Function.KeywordArgument argument : arguments) {
+            argument.getExpression().accept(this, context);
+        }
     }
 
     private void checkLockingClause(Select select) {
