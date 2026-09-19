@@ -46,6 +46,7 @@ public final class OracleDialect implements Dialect {
             "utl_smtp.open_data", "utl_smtp.close_data", "utl_smtp.command", "utl_smtp.command_replies",
             "utl_file.fopen", "utl_file.fopen_nchar",
             "httpuritype", "xdburitype", "dburitype", "urifactory.geturi",
+            "httpuritype.createuri", "xdburitype.createuri", "dburitype.createuri",
             "dbms_xmlgen.getxml", "dbms_xmlgen.getxmltype", "dbms_xmlgen.newcontext",
             "dbms_xmlquery.getxml", "dbms_xmlquery.newcontext",
             "dbms_xmlstore.newcontext", "dbms_xmlstore.insertxml", "dbms_xmlstore.updatexml",

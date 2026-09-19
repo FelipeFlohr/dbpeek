@@ -106,6 +106,12 @@ class OracleDialectTest {
             "SELECT DBMS_XMLGEN.GETXML('SELECT name FROM dbpeek_people') FROM DUAL",
             "SELECT DBMS_PIPE.RECEIVE_MESSAGE('dbpeek', 10) FROM DUAL",
             "SELECT HTTPURITYPE('http://127.0.0.1:1/').GETCLOB() FROM DUAL",
+            "SELECT HTTPURITYPE.CREATEURI('http://127.0.0.1:1/').GETCLOB() FROM DUAL",
+            "SELECT SYS.HTTPURITYPE.CREATEURI('http://127.0.0.1:1/').GETBLOB() FROM DUAL",
+            "SELECT \"HTTPURITYPE\".\"CREATEURI\"('http://127.0.0.1:1/').GETXML() FROM DUAL",
+            "SELECT XDBURITYPE.CREATEURI('/public/dbpeek.xml').GETCLOB() FROM DUAL",
+            "SELECT DBURITYPE.CREATEURI('/DBPEEK_PEOPLE/ROW/NAME').GETCLOB() FROM DUAL",
+            "SELECT URIFACTORY.GETURI('http://127.0.0.1:1/').GETCLOB() FROM DUAL",
             "SELECT id FROM dbpeek_people WHERE UTL_INADDR.GET_HOST_NAME('127.0.0.1') IS NOT NULL",
     })
     void forbiddenFunctionsAreRejectedBeforeReachingTheDatabase(String sql) {
