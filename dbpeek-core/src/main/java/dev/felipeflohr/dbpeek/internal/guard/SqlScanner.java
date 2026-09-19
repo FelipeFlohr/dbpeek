@@ -115,14 +115,26 @@ final class SqlScanner {
         }
 
         private boolean precededByEscapeStringPrefix() {
-            if (position == 0) {
+            if (position < 2) {
                 return false;
             }
             char prefix = text.charAt(position - 1);
             if (prefix != 'e' && prefix != 'E') {
                 return false;
             }
-            return position == 1 || !Character.isJavaIdentifierPart(text.charAt(position - 2));
+            return charTerminatesIdentifier(text.charAt(position - 2));
+        }
+
+        private static boolean charTerminatesIdentifier(char c) {
+            return c == '"' || isSpaceChar(c) || isOperatorChar(c);
+        }
+
+        private static boolean isSpaceChar(char c) {
+            return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
+        }
+
+        private static boolean isOperatorChar(char c) {
+            return ",()[].;:+-*/%^<>=~!@#&|`?".indexOf(c) != -1;
         }
 
         Optional<String> tryReadDollarTag() {

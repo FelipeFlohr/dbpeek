@@ -66,6 +66,10 @@ class SqlScannerTest {
             "select e'\\'' ; select pg_terminate_backend(1) --'",
             "select E'\\'' ; select pg_terminate_backend(1) --'",
             "select * from t where'a\\';b'",
+            "select 'x'e'\\';select pg_terminate_backend(1)--'",
+            "select 'x'E'\\';select pg_terminate_backend(1)--'",
+            "select e'z'e'\\';select pg_terminate_backend(1)--'",
+            "e'a\\';b'",
     })
     void detectsStatementSeparator(String sql) {
         assertThat(scanner.scan(sql).hasStatementSeparator()).isTrue();
@@ -165,14 +169,37 @@ class SqlScannerTest {
             "select e'it\\'s fine' from t",
             "select E'it\\'s fine' from t",
             "select e'a;b' from t",
-            "e'a\\';b'",
             "select (e'a\\';b') from t",
             "select 1, e'a\\';b' from t",
+            "select\te'a\\';b' from t",
+            "select\ne'a\\';b' from t",
+            "select\re'a\\';b' from t",
+            "select\fe'a\\';b' from t",
     })
     void treatsBackslashAsAnEscapeInsideEscapeStrings(String sql) {
         LexicalScan scan = scanner.scan(sql);
 
         assertThat(scan.hasStatementSeparator()).isFalse();
+        assertThat(scan.hasUnterminatedLiteral()).isFalse();
+    }
+
+    @Test
+    void opensAnEscapeStringAfterAClosingDoubleQuote() {
+        // pgjdbc's charTerminatesIdentifier accepts '"', so the E here really does open an escape
+        // string: the backslash escapes the following quote and the literal closes on the next one.
+        LexicalScan scan = scanner.scan("select \"c\"e'\\'' from t");
+
+        assertThat(scan.hasStatementSeparator()).isFalse();
+        assertThat(scan.hasUnterminatedLiteral()).isFalse();
+    }
+
+    @Test
+    void doesNotOpenAnEscapeStringAfterAClosingSingleQuote() {
+        // pgjdbc's charTerminatesIdentifier rejects '\'', so the backslash is ordinary, the literal
+        // closes early and the ';' that follows is a real statement separator.
+        LexicalScan scan = scanner.scan("select 'x'e'\\';select pg_terminate_backend(1)--'");
+
+        assertThat(scan.hasStatementSeparator()).isTrue();
         assertThat(scan.hasUnterminatedLiteral()).isFalse();
     }
 
