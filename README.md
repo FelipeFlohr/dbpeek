@@ -149,6 +149,7 @@ Versions follow [SemVer](https://semver.org). While the API is still being valid
 A release is cut by tagging a commit on `master`:
 
 ```bash
+git switch master && git pull
 git tag v0.1.0
 git push origin v0.1.0
 ```
@@ -158,6 +159,12 @@ The `Release` workflow checks that the tag is `vX.Y.Z` or `vX.Y.Z-suffix` and th
 publishes every module to GitHub Packages and creates the GitHub Release. A suffix such as `-rc.1` marks
 it as a pre-release. `master` itself keeps a `-SNAPSHOT` `<revision>` and never publishes.
 
-If publishing fails part-way, some modules may already be published. Recover manually: delete the partial
-package versions under the repository's *Packages*, suspend the `protect-release-tags` ruleset, delete the
-tag with `git push origin :refs/tags/vX.Y.Z`, re-enable the ruleset and tag again.
+If the release fails after the tag was pushed (the tag was rejected, or publishing stopped part-way and some
+modules are already published), do not just re-run the job: GitHub Packages may refuse a version number again
+once it has existed, even after its package versions were deleted. The safe recovery is to release the next
+version number instead (for example `v0.1.0-rc.2`, or the next patch version) from the fixed commit, and to
+delete the partial package versions under the repository's *Packages* so nobody consumes them.
+
+To reuse the same tag name anyway (best effort, and GitHub Packages may still refuse it): set the
+`protect-release-tags` ruleset's enforcement to **Disabled**, delete the tag on the remote and locally with
+`git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`, re-enable the ruleset and tag again.
