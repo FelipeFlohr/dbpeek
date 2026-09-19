@@ -59,6 +59,7 @@ class LexicalGuardTest {
             "select 1 /* a */ ; /* b */",
             "select $$'$$; select pg_terminate_backend(1)",
             "select $$'$$; select pg_terminate_backend(1) --'",
+            "select 1 a$$ ; select pg_terminate_backend(1) --$$",
     })
     void rejectsAnyStatementSeparator(String sql) {
         assertThatThrownBy(() -> guard.check(sql))

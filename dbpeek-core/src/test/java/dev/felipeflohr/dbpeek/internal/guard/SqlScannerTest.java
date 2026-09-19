@@ -60,6 +60,9 @@ class SqlScannerTest {
             "select $$'$$; select lo_export(1,'/tmp/x') --'",
             "select $$'$$; drop table t --'",
             "select $my_tag$it is a valid string; with a semicolon inside$my_tag$",
+            "select 1 a$$ ; select pg_terminate_backend(1) --$$",
+            "select 1 z$$;select pg_terminate_backend(1)--$$",
+            "select 1 as a$$ ; select pg_terminate_backend(1) --$$",
     })
     void detectsStatementSeparator(String sql) {
         assertThat(scanner.scan(sql).hasStatementSeparator()).isTrue();
@@ -135,6 +138,21 @@ class SqlScannerTest {
         assertThat(scan.hasStatementSeparator()).isFalse();
         assertThat(scan.hasUnterminatedLiteral()).isFalse();
         assertThat(scan.firstKeyword()).contains("SELECT");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "$$a;b$$",
+            "select $$hello$$ from t",
+            "select $$a;b$$ from t",
+            "select ($$a;b$$) from t",
+            "select 1, $$a;b$$ from t",
+    })
+    void opensDollarQuotingAfterANonIdentifierCharacter(String sql) {
+        LexicalScan scan = scanner.scan(sql);
+
+        assertThat(scan.hasStatementSeparator()).isFalse();
+        assertThat(scan.hasUnterminatedLiteral()).isFalse();
     }
 
     @Test

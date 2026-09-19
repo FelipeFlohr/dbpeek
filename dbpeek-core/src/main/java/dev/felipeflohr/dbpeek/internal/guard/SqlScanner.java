@@ -111,6 +111,9 @@ final class SqlScanner {
         }
 
         Optional<String> tryReadDollarTag() {
+            if (position > 0 && Character.isJavaIdentifierPart(text.charAt(position - 1))) {
+                return Optional.empty();
+            }
             if (position + 1 < text.length() && text.charAt(position + 1) == '$') {
                 return Optional.of("$$");
             }
