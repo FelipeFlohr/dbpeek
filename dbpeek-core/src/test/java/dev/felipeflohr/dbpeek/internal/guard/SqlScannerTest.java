@@ -63,6 +63,9 @@ class SqlScannerTest {
             "select 1 a$$ ; select pg_terminate_backend(1) --$$",
             "select 1 z$$;select pg_terminate_backend(1)--$$",
             "select 1 as a$$ ; select pg_terminate_backend(1) --$$",
+            "select e'\\'' ; select pg_terminate_backend(1) --'",
+            "select E'\\'' ; select pg_terminate_backend(1) --'",
+            "select * from t where'a\\';b'",
     })
     void detectsStatementSeparator(String sql) {
         assertThat(scanner.scan(sql).hasStatementSeparator()).isTrue();
@@ -99,6 +102,8 @@ class SqlScannerTest {
             "select 'it''s still open",
             "select $$ unterminated",
             "select $tag$it's$tag$, pg_terminate_backend(1)",
+            "select e'\\' unterminated",
+            "select E'\\' unterminated",
     })
     void reportsUnterminatedLiterals(String sql) {
         assertThat(scanner.scan(sql).hasUnterminatedLiteral()).isTrue();
@@ -153,6 +158,32 @@ class SqlScannerTest {
 
         assertThat(scan.hasStatementSeparator()).isFalse();
         assertThat(scan.hasUnterminatedLiteral()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "select e'it\\'s fine' from t",
+            "select E'it\\'s fine' from t",
+            "select e'a;b' from t",
+            "e'a\\';b'",
+            "select (e'a\\';b') from t",
+            "select 1, e'a\\';b' from t",
+    })
+    void treatsBackslashAsAnEscapeInsideEscapeStrings(String sql) {
+        LexicalScan scan = scanner.scan(sql);
+
+        assertThat(scan.hasStatementSeparator()).isFalse();
+        assertThat(scan.hasUnterminatedLiteral()).isFalse();
+    }
+
+    @Test
+    void treatsBackslashAsAnOrdinaryCharacterInsideAPlainLiteral() {
+        // standard_conforming_strings is on, so this literal holds a backslash, then doubles the
+        // following quote pair and runs off the end of the input without ever being closed.
+        LexicalScan scan = scanner.scan("select '\\'' from t");
+
+        assertThat(scan.hasUnterminatedLiteral()).isTrue();
+        assertThat(scan.hasStatementSeparator()).isFalse();
     }
 
     @Test

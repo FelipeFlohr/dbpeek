@@ -96,9 +96,13 @@ final class SqlScanner {
 
         boolean skipQuoted() {
             char quote = text.charAt(position);
+            boolean backslashEscapes = quote == '\'' && precededByEscapeStringPrefix();
             position++;
             while (hasMore()) {
-                if (text.charAt(position) != quote) {
+                char current = text.charAt(position);
+                if (backslashEscapes && current == '\\') {
+                    advance(2);
+                } else if (current != quote) {
                     position++;
                 } else if (text.startsWith(String.valueOf(quote), position + 1)) {
                     position += 2;
@@ -108,6 +112,17 @@ final class SqlScanner {
                 }
             }
             return false;
+        }
+
+        private boolean precededByEscapeStringPrefix() {
+            if (position == 0) {
+                return false;
+            }
+            char prefix = text.charAt(position - 1);
+            if (prefix != 'e' && prefix != 'E') {
+                return false;
+            }
+            return position == 1 || !Character.isJavaIdentifierPart(text.charAt(position - 2));
         }
 
         Optional<String> tryReadDollarTag() {
