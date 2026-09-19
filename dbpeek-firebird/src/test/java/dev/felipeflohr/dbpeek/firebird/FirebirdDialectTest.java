@@ -31,10 +31,16 @@ class FirebirdDialectTest {
 
     private static AdminDatabase admin;
 
+    private static final String PROFILER_TABLE_COUNT =
+            "SELECT COUNT(*) FROM RDB$RELATIONS WHERE RDB$RELATION_NAME LIKE 'PLG$PROF%'";
+
+    private static final String GENERATOR_VALUE = "SELECT GEN_ID(dbpeek_gen, 0) FROM RDB$DATABASE";
+
     @BeforeAll
     static void createSchema() {
         admin = new AdminDatabase(new FirebirdFixture(FIREBIRD));
         ContractSchema.create(admin);
+        admin.execute("CREATE SEQUENCE dbpeek_gen");
     }
 
     @AfterAll
@@ -75,6 +81,77 @@ class FirebirdDialectTest {
             QueryResult result = conn.query("SELECT id FROM dbpeek_people ORDER BY id OFFSET 1 ROWS FETCH FIRST 2 ROWS ONLY");
 
             assertThat(result.rows()).extracting(row -> ((Number) row.get("id")).intValue()).containsExactly(2, 3);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT RDB$PROFILER.START_SESSION('x', 1) FROM RDB$DATABASE",
+            "SELECT \"RDB$PROFILER\".\"START_SESSION\"('x', 1) FROM RDB$DATABASE",
+            "SELECT rdb$profiler.start_session('x', 1, 123) FROM RDB$DATABASE",
+            "SELECT * FROM RDB$PROFILER.FINISH_SESSION(TRUE)",
+            "SELECT * FROM RDB$PROFILER.PAUSE_SESSION(TRUE)",
+            "SELECT * FROM RDB$PROFILER.RESUME_SESSION()",
+            "SELECT * FROM RDB$PROFILER.CANCEL_SESSION()",
+            "SELECT * FROM RDB$PROFILER.DISCARD()",
+            "SELECT * FROM RDB$PROFILER.FLUSH()",
+            "SELECT * FROM RDB$PROFILER.SET_FLUSH_INTERVAL(1)",
+            "SELECT GEN_ID(dbpeek_gen, 1) FROM RDB$DATABASE",
+            "SELECT GEN_ID(dbpeek_gen, -5) FROM RDB$DATABASE",
+            "SELECT id FROM dbpeek_people WHERE id > GEN_ID(dbpeek_gen, 1)",
+            "SELECT CASE WHEN GEN_ID(dbpeek_gen, 1) > 0 THEN 1 ELSE 0 END FROM RDB$DATABASE",
+            "SELECT id FROM dbpeek_people ORDER BY GEN_ID(dbpeek_gen, 1)",
+            "SELECT (SELECT GEN_ID(dbpeek_gen, 1) FROM RDB$DATABASE) AS v FROM RDB$DATABASE",
+            "SELECT RDB$SET_CONTEXT('USER_SESSION', 'k', 'v') FROM RDB$DATABASE",
+            "SELECT RDB$BLOB_UTIL.NEW_BLOB(TRUE, TRUE) FROM RDB$DATABASE",
+    })
+    void forbiddenFunctionsAreRejectedBeforeReachingTheDatabase(String sql) {
+        try (ReadOnlyConnection conn = open()) {
+            assertThatThrownBy(() -> conn.query(sql))
+                    .isInstanceOf(QueryRejectedException.class)
+                    .hasMessageContaining("function");
+        }
+    }
+
+    @Test
+    void profilerSessionIsRejectedAndNoProfilerTableIsCreated() {
+        assertThat(admin.count(PROFILER_TABLE_COUNT)).isZero();
+
+        try (ReadOnlyConnection conn = open()) {
+            assertThatThrownBy(() -> conn.query("SELECT RDB$PROFILER.START_SESSION('x', 1) FROM RDB$DATABASE"))
+                    .isInstanceOf(QueryRejectedException.class)
+                    .extracting("layer").isEqualTo(GuardLayer.SYNTAX);
+        }
+
+        assertThat(admin.count(PROFILER_TABLE_COUNT)).isZero();
+    }
+
+    @Test
+    void genIdIsRejectedAndTheGeneratorNeverAdvances() {
+        long before = admin.count(GENERATOR_VALUE);
+
+        try (ReadOnlyConnection conn = open()) {
+            assertThatThrownBy(() -> conn.query("SELECT GEN_ID(dbpeek_gen, 1) FROM RDB$DATABASE"))
+                    .isInstanceOf(QueryRejectedException.class)
+                    .extracting("layer").isEqualTo(GuardLayer.SYNTAX);
+            assertThatThrownBy(() -> conn.query("SELECT GEN_ID(dbpeek_gen, -5) FROM RDB$DATABASE"))
+                    .isInstanceOf(QueryRejectedException.class)
+                    .extracting("layer").isEqualTo(GuardLayer.SYNTAX);
+        }
+
+        assertThat(admin.count(GENERATOR_VALUE)).isEqualTo(before);
+    }
+
+    @Test
+    void sessionContextIsRejectedAndDoesNotLeakIntoLaterQueries() {
+        try (ReadOnlyConnection conn = open()) {
+            assertThatThrownBy(() -> conn.query("SELECT RDB$SET_CONTEXT('USER_SESSION', 'dbpeek', 'tampered') FROM RDB$DATABASE"))
+                    .isInstanceOf(QueryRejectedException.class)
+                    .extracting("layer").isEqualTo(GuardLayer.SYNTAX);
+
+            QueryResult result = conn.query("SELECT RDB$GET_CONTEXT('USER_SESSION', 'dbpeek') AS v FROM RDB$DATABASE");
+
+            assertThat(result.rows().get(0).get("v")).isNull();
         }
     }
 
