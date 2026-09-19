@@ -42,13 +42,24 @@ brings its driver.
 Every query passes through four independent layers. None of them can be disabled, by the caller or
 by a dialect. A dialect can only add restrictions.
 
-1. **Lexical guard.** One statement per call, no `;` anywhere outside literals and comments, and the
-   first keyword must be `SELECT`, `WITH`, `EXPLAIN`, `SHOW` or `VALUES`. This alone stops all DDL and
-   DML, and stops `SET TRANSACTION READ WRITE` from undoing layer 3.
+1. **Lexical guard.** A hand-written scanner rejects more than one statement per call (no `;` anywhere
+   outside literals and comments), any unterminated quoted literal or dollar-quoted string, and any
+   first keyword other than `SELECT`, `WITH`, `EXPLAIN`, `SHOW` or `VALUES`. It understands PostgreSQL
+   `'...'`/`E'...'`/`$$...$$` quoting (matching the real driver's own statement-splitting rules exactly,
+   not an approximation) and Oracle/Firebird `q'[...]'` alternative quoting. This alone stops all DDL and
+   DML, stops `SET TRANSACTION READ WRITE` from undoing layer 3, and stops a hidden second statement
+   from riding along inside what looks like one string.
 2. **Syntax guard.** The exact text is parsed with JSqlParser. If it does not parse, it is rejected
-   (fail-closed, no escape hatch). The tree is then inspected at every level for `SELECT ... INTO`,
-   `FOR UPDATE` / `FOR SHARE`, data-modifying CTEs, `EXPLAIN` of anything but a `SELECT`, and any
-   function on the dialect's forbidden list.
+   (fail-closed, no escape hatch). The tree is then inspected at every level — including inside window
+   `PARTITION BY`, aggregate `ORDER BY`, `AT TIME ZONE`, and the `SUBSTRING`/`POSITION`/`OVERLAY` special
+   syntaxes, not just ordinary argument lists — for `SELECT ... INTO`, `FOR UPDATE` / `FOR SHARE`,
+   data-modifying CTEs, `EXPLAIN` of anything but a `SELECT`, `NEXT VALUE FOR` / `NEXTVAL FOR` (rejected
+   unconditionally, in every dialect, since sequence advancement is never read-only), and any function on
+   the dialect's forbidden list. Function names are matched after unquoting and decoding, so
+   `"pg_terminate_backend"`, `` `pg_terminate_backend` `` and PostgreSQL's `U&"..."` Unicode-escape form
+   all resolve to the same denied name; Oracle's `package.function` calls (`UTL_HTTP.REQUEST`,
+   `SYS.DBMS_LOCK.REQUEST`) are matched on the qualified pair, not just the bare function name, so a
+   user's own function sharing a name with a dangerous package member stays allowed.
 3. **Read-only transaction.** The connection has `autoCommit=false` and `readOnly=true`. Before every
    query the dialect can issue vendor statements; Oracle and PostgreSQL run `SET TRANSACTION READ ONLY`.
 4. **Rollback, timeout, row cap.** Every query ends with a rollback, always. `queryTimeout` is applied
@@ -57,20 +68,41 @@ by a dialect. A dialect can only add restrictions.
 
 Each layer is tested in isolation, and the whole chain is tested against real databases with
 Testcontainers: a list of write attempts is sent through the library and the test verifies **in the
-database** that nothing changed.
+database** that nothing changed. Beyond that suite, every dialect's forbidden-function list and the
+guard chain as a whole were adversarially red-teamed against real PostgreSQL, Oracle and Firebird
+containers — the "what it does not cover" section below is the honest result of that exercise, not a
+guess.
 
 ## What it does not cover
 
-Be honest with yourself about this list.
+Be honest with yourself about this list. Each dialect's forbidden-function list is a deny-by-name
+list, built from real research and adversarial testing against a live database, not a formal proof —
+treat it as strong, tested defense in depth, not as the reason a database user needs no privilege
+limits of its own.
 
 - **Writes to another database** through `dblink`, `postgres_fdw` or similar. The remote transaction is
-  not read-only. The PostgreSQL dialect forbids `dblink*` by name; foreign tables are not detectable.
-- **Administrative functions that do not write data** but still cause harm, such as
-  `pg_terminate_backend`. The PostgreSQL forbidden list covers the known ones.
-- **Reading files from the server** (`pg_read_file`, `pg_ls_dir`) is reading, but probably not what you
-  want. Also on the forbidden list.
+  not read-only. The PostgreSQL dialect forbids the `dblink*` and `lo_*` families by name; foreign
+  tables are not detectable.
+- **Administrative and side-effecting functions that do not write ordinary table data**, such as
+  `pg_terminate_backend`, session-level advisory locks, replication slots, and any function that itself
+  executes a SQL string it was passed (PostgreSQL's `query_to_xml` family, Oracle's `DBMS_XMLGEN`/
+  `DBMS_XMLQUERY`). Each dialect's forbidden list covers the ones found so far; a function with the same
+  shape that hasn't been identified yet would not be caught until it is added.
+- **Reading files from the server** (PostgreSQL's `pg_read_file`/`pg_ls_dir` family, Oracle's
+  `UTL_FILE.FOPEN`) is reading, but probably not what you want. Also on the forbidden list.
+- **Outbound network calls from inside the database** (Oracle's `UTL_HTTP`, `UTL_TCP`, `UTL_SMTP`,
+  `UTL_INADDR`, the `HTTPURITYPE`/`XDBURITYPE`/`DBURITYPE` object types). Denied by name for both the
+  constructor-call and qualified member-call forms; a member call on a `UriType` value already stored in
+  a table column, rather than constructed fresh in the query, is not visible to the guard.
+- **A pre-existing user-defined function with a side effect that escapes the read-only transaction.**
+  Oracle: a function declared `PRAGMA AUTONOMOUS_TRANSACTION` commits its own writes even inside a
+  read-only session; no name-based list can recognize an arbitrary user-defined function. Firebird: an
+  ordinary PSQL function that internally calls `GEN_ID` advances that generator the same as calling
+  `GEN_ID` directly, and the indirection defeats the direct-call denylist entry. Both are structural: the
+  only real defense is not granting `EXECUTE`/`USAGE` on functions or generators you don't want touched.
 - **A database user with write privileges.** The only truly inviolable layer is a user that can only
-  `SELECT`. dbpeek recommends it and works best with it, but does not check it.
+  `SELECT`, with no grants beyond that. dbpeek recommends it and works best with it, but does not check
+  it.
 
 ## Limitations
 
