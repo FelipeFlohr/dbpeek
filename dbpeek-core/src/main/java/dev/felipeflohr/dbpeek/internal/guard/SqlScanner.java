@@ -38,12 +38,20 @@ final class SqlScanner {
                 cursor.advance(1);
             } else if (cursor.atWhitespace() || (!codeSeen && cursor.at("("))) {
                 cursor.advance(1);
-            } else if (!codeSeen && cursor.atLetter()) {
-                firstKeyword = Optional.of(cursor.readWord());
-                codeSeen = true;
             } else {
-                codeSeen = true;
-                cursor.advance(1);
+                Optional<String> closingSequence = cursor.tryReadAlternativeQuoteClose();
+                if (closingSequence.isPresent()) {
+                    if (!cursor.skipAlternativeQuoted(closingSequence.get())) {
+                        unterminatedLiteral = true;
+                    }
+                    codeSeen = true;
+                } else if (!codeSeen && cursor.atLetter()) {
+                    firstKeyword = Optional.of(cursor.readWord());
+                    codeSeen = true;
+                } else {
+                    codeSeen = true;
+                    cursor.advance(1);
+                }
             }
         }
         return new LexicalScan(firstKeyword, separatorFound, codeSeen, unterminatedLiteral);
@@ -145,6 +153,41 @@ final class SqlScanner {
                 return Optional.of("$$");
             }
             return Optional.empty();
+        }
+
+        Optional<String> tryReadAlternativeQuoteClose() {
+            if (position + 2 >= text.length()) {
+                return Optional.empty();
+            }
+            char letter = text.charAt(position);
+            if ((letter != 'q' && letter != 'Q') || text.charAt(position + 1) != '\'') {
+                return Optional.empty();
+            }
+            if (position > 0 && Character.isJavaIdentifierPart(text.charAt(position - 1))) {
+                return Optional.empty();
+            }
+            return Optional.of(matchingCloseDelimiter(text.charAt(position + 2)) + "'");
+        }
+
+        private static String matchingCloseDelimiter(char opener) {
+            return switch (opener) {
+                case '[' -> "]";
+                case '<' -> ">";
+                case '{' -> "}";
+                case '(' -> ")";
+                default -> String.valueOf(opener);
+            };
+        }
+
+        boolean skipAlternativeQuoted(String closingSequence) {
+            position += 3;
+            int close = text.indexOf(closingSequence, position);
+            if (close < 0) {
+                position = text.length();
+                return false;
+            }
+            position = close + closingSequence.length();
+            return true;
         }
 
         boolean skipDollarQuoted(String tag) {

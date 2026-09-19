@@ -24,6 +24,9 @@ class LexicalGuardTest {
             "/* comment */ select 1",
             "(select 1)",
             "select $$it's a valid string; with a semicolon inside$$",
+            "select q'[it's fine]' as msg from dual",
+            "select Q'<a;b>' as msg from rdb$database",
+            "select q'!a'b!' as msg from dual",
     })
     void allowsReadStatements(String sql) {
         assertThatCode(() -> guard.check(sql)).doesNotThrowAnyException();

@@ -213,6 +213,69 @@ class SqlScannerTest {
         assertThat(scan.hasStatementSeparator()).isFalse();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "select q'[it's fine]' from t",
+            "select Q'[it's fine]' from t",
+            "select q'!a'b!' from t",
+            "select q'<a;b>' from t",
+            "select q'{a;b}' from t",
+            "select q'(a;b)' from t",
+            "select q'|a;b|' from t",
+    })
+    void treatsAlternativeQuotedLiteralsAsOneClosedString(String sql) {
+        LexicalScan scan = scanner.scan(sql);
+
+        assertThat(scan.hasUnterminatedLiteral()).isFalse();
+        assertThat(scan.hasStatementSeparator()).isFalse();
+        assertThat(scan.firstKeyword()).contains("SELECT");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "select q'[unterminated",
+            "select Q'<unterminated",
+            "select q'!unterminated",
+    })
+    void reportsUnterminatedAlternativeQuotedLiterals(String sql) {
+        assertThat(scanner.scan(sql).hasUnterminatedLiteral()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"select quantity from t", "select q from t", "select Q, q1 from t", "select aq'x' from t"})
+    void treatsAQThatDoesNotOpenAnAlternativeQuoteAsOrdinaryCode(String sql) {
+        LexicalScan scan = scanner.scan(sql);
+
+        assertThat(scan.hasCode()).isTrue();
+        assertThat(scan.hasStatementSeparator()).isFalse();
+        assertThat(scan.firstKeyword()).contains("SELECT");
+    }
+
+    @Test
+    void readsAWordStartingWithQAsTheFirstKeyword() {
+        // A statement whose leading word merely starts with 'q' must still be read as one keyword.
+        assertThat(scanner.scan("quantity select 1").firstKeyword()).contains("QUANTITY");
+    }
+
+    @Test
+    void opensAnAlternativeQuoteAtTheVeryStartOfTheInput() {
+        LexicalScan scan = scanner.scan("q'[a;b]'");
+
+        assertThat(scan.hasCode()).isTrue();
+        assertThat(scan.hasStatementSeparator()).isFalse();
+        assertThat(scan.hasUnterminatedLiteral()).isFalse();
+        assertThat(scan.firstKeyword()).isEmpty();
+    }
+
+    @Test
+    void endsAnAlternativeQuotedLiteralAtTheFirstClosingPair() {
+        // No nesting: the literal ends at the first "]'" so the ';' after it is a real separator.
+        LexicalScan scan = scanner.scan("select q'[a]' ; select pg_terminate_backend(1)");
+
+        assertThat(scan.hasStatementSeparator()).isTrue();
+        assertThat(scan.hasUnterminatedLiteral()).isFalse();
+    }
+
     @Test
     void reportsWhetherAnyCodeWasSeen() {
         assertThat(scanner.scan("/* x */ -- y").hasCode()).isFalse();
