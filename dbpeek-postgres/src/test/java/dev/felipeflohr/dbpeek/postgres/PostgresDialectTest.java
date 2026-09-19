@@ -62,6 +62,37 @@ class PostgresDialectTest {
             "SELECT 1 UNION ALL SELECT CASE WHEN pg_cancel_backend(1) THEN 1 ELSE 0 END",
             "SELECT \"pg_terminate_backend\"(1)",
             "SELECT pg_catalog.\"pg_read_file\"('/etc/hostname')",
+            "SELECT pg_advisory_lock(1)",
+            "SELECT pg_advisory_lock_shared(1)",
+            "SELECT pg_try_advisory_lock(1)",
+            "SELECT pg_advisory_xact_lock(1)",
+            "SELECT pg_switch_wal()",
+            "SELECT pg_create_restore_point('x')",
+            "SELECT pg_stat_reset()",
+            "SELECT pg_stat_reset_shared('bgwriter')",
+            "SELECT pg_backup_start('x')",
+            "SELECT pg_log_backend_memory_contexts(1)",
+            "SELECT * FROM pg_ls_waldir()",
+            "SELECT * FROM pg_ls_tmpdir()",
+            "SELECT * FROM pg_ls_archive_statusdir()",
+            "SELECT pg_promote()",
+            "SELECT pg_wal_replay_pause()",
+            "SELECT pg_export_snapshot()",
+            "SELECT current_setting('data_directory')",
+            "SELECT lo_unlink(1)",
+            "SELECT lo_create(1)",
+            "SELECT lo_put(1, 0, '\\x00'::bytea)",
+            "SELECT lo_from_bytea(0, '\\x00'::bytea)",
+            "SELECT lo_get(1)",
+            "SELECT dblink_open('c')",
+            "SELECT dblink_fetch('c', 1)",
+            "SELECT dblink_send_query('c', 'select 1')",
+            "SELECT dblink_get_result('c')",
+            "SELECT dblink_close('c')",
+            "SELECT dblink_get_connections()",
+            "SELECT dblink_cancel_query('c')",
+            "SELECT dblink_error_message('c')",
+            "SELECT dblink_connect_u('dbname=x')",
     })
     void forbiddenFunctionsAreRejectedBeforeReachingTheDatabase(String sql) {
         try (ReadOnlyConnection conn = open()) {
@@ -69,6 +100,17 @@ class PostgresDialectTest {
                     .isInstanceOf(QueryRejectedException.class)
                     .hasMessageContaining("function");
         }
+    }
+
+    @Test
+    void advisoryLockIsRejectedAndNeverAcquiredOnTheServer() {
+        try (ReadOnlyConnection conn = open()) {
+            assertThatThrownBy(() -> conn.query("SELECT pg_advisory_lock(424242)"))
+                    .isInstanceOf(QueryRejectedException.class)
+                    .hasMessageContaining("function");
+        }
+
+        assertThat(admin.count("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory'")).isZero();
     }
 
     @Test
