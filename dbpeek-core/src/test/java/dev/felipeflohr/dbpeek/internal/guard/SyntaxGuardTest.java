@@ -115,6 +115,7 @@ class SyntaxGuardTest {
             "SELECT `pg_sleep`(1)",
             "SELECT public.\"pg_sleep\"(1)",
             "SELECT \"PG_SLEEP\"(1)",
+            "select $tag$plain text$tag$, pg_terminate_backend(1)",
     })
     void rejectsForbiddenFunctionsAnywhereInTheTree(String sql) {
         assertThatThrownBy(() -> guard.check(sql))

@@ -111,13 +111,8 @@ final class SqlScanner {
         }
 
         Optional<String> tryReadDollarTag() {
-            int start = position;
-            int i = start + 1;
-            while (i < text.length() && isTagChar(text.charAt(i))) {
-                i++;
-            }
-            if (i < text.length() && text.charAt(i) == '$') {
-                return Optional.of(text.substring(start, i + 1));
+            if (position + 1 < text.length() && text.charAt(position + 1) == '$') {
+                return Optional.of("$$");
             }
             return Optional.empty();
         }
@@ -142,10 +137,6 @@ final class SqlScanner {
         }
 
         private static boolean isWordChar(char c) {
-            return Character.isLetterOrDigit(c) || c == '_';
-        }
-
-        private static boolean isTagChar(char c) {
             return Character.isLetterOrDigit(c) || c == '_';
         }
     }

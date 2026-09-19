@@ -59,6 +59,7 @@ class SqlScannerTest {
             "select $$'$$; select pg_read_file('/etc/hostname') --'",
             "select $$'$$; select lo_export(1,'/tmp/x') --'",
             "select $$'$$; drop table t --'",
+            "select $my_tag$it is a valid string; with a semicolon inside$my_tag$",
     })
     void detectsStatementSeparator(String sql) {
         assertThat(scanner.scan(sql).hasStatementSeparator()).isTrue();
@@ -76,7 +77,6 @@ class SqlScannerTest {
             "select 1 /* ; unterminated",
             "select '; unterminated",
             "select $$it's a valid string; with a semicolon inside$$",
-            "select $my_tag$it is a valid string; with a semicolon inside$my_tag$",
     })
     void ignoresSeparatorsInsideLiteralsAndComments(String sql) {
         assertThat(scanner.scan(sql).hasStatementSeparator()).isFalse();
@@ -95,7 +95,7 @@ class SqlScannerTest {
             "select `unterminated",
             "select 'it''s still open",
             "select $$ unterminated",
-            "select $tag$ unterminated",
+            "select $tag$it's$tag$, pg_terminate_backend(1)",
     })
     void reportsUnterminatedLiterals(String sql) {
         assertThat(scanner.scan(sql).hasUnterminatedLiteral()).isTrue();
@@ -119,6 +119,18 @@ class SqlScannerTest {
     @ValueSource(strings = {"select 1 $ from t", "select 1 $", "select 1 $notatag"})
     void treatsALoneDollarSignAsOrdinaryCode(String sql) {
         LexicalScan scan = scanner.scan(sql);
+        assertThat(scan.hasCode()).isTrue();
+        assertThat(scan.hasStatementSeparator()).isFalse();
+        assertThat(scan.hasUnterminatedLiteral()).isFalse();
+        assertThat(scan.firstKeyword()).contains("SELECT");
+    }
+
+    @Test
+    void treatsANamedDollarTagAsOrdinaryCharacters() {
+        // Only the empty tag opens a dollar-quoted literal, so every character here is ordinary code.
+        // Nothing in this statement is lexically suspicious; the forbidden call is caught by the syntax guard.
+        LexicalScan scan = scanner.scan("select $tag$plain text$tag$, pg_terminate_backend(1)");
+
         assertThat(scan.hasCode()).isTrue();
         assertThat(scan.hasStatementSeparator()).isFalse();
         assertThat(scan.hasUnterminatedLiteral()).isFalse();
