@@ -136,7 +136,7 @@ final class ReadOnlyTreeInspector extends TablesNamesFinder<Void> {
 
     private static String unqualified(String qualifiedName) {
         String lastSegment = qualifiedName.substring(qualifiedName.lastIndexOf('.') + 1);
-        return unquote(lastSegment).toLowerCase(Locale.ROOT);
+        return decodeUnicodeEscapes(unquote(lastSegment)).toLowerCase(Locale.ROOT);
     }
 
     private static String unquote(String identifier) {
@@ -151,5 +151,38 @@ final class ReadOnlyTreeInspector extends TablesNamesFinder<Void> {
             }
         }
         return identifier;
+    }
+
+    private static String decodeUnicodeEscapes(String identifier) {
+        StringBuilder decoded = new StringBuilder(identifier.length());
+        int index = 0;
+        while (index < identifier.length()) {
+            if (identifier.startsWith("\\\\", index)) {
+                decoded.append('\\');
+                index += 2;
+            } else if (identifier.startsWith("\\+", index) && isHex(identifier, index + 2, 6)) {
+                decoded.appendCodePoint(Integer.parseInt(identifier.substring(index + 2, index + 8), 16));
+                index += 8;
+            } else if (identifier.charAt(index) == '\\' && isHex(identifier, index + 1, 4)) {
+                decoded.appendCodePoint(Integer.parseInt(identifier.substring(index + 1, index + 5), 16));
+                index += 5;
+            } else {
+                decoded.append(identifier.charAt(index));
+                index++;
+            }
+        }
+        return decoded.toString();
+    }
+
+    private static boolean isHex(String text, int start, int length) {
+        if (start + length > text.length()) {
+            return false;
+        }
+        for (int index = start; index < start + length; index++) {
+            if (Character.digit(text.charAt(index), 16) < 0) {
+                return false;
+            }
+        }
+        return true;
     }
 }

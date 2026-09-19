@@ -41,6 +41,9 @@ class SyntaxGuardTest {
             "SELECT substring(name FROM 1 FOR 3) FROM t",
             "SELECT string_agg(a, ',' ORDER BY b) FROM t",
             "SELECT prediction(a COST MODEL) FROM t",
+            "select \"pg_sl\\\\0065ep\"(1)",
+            "select \"pg_sleep\\+zzzzzz\"(1)",
+            "select \"pg_sleep\\00\"(1)",
     })
     void allowsReadOnlyTrees(String sql) {
         assertThatCode(() -> guard.check(sql)).doesNotThrowAnyException();
@@ -134,6 +137,10 @@ class SyntaxGuardTest {
             "select now() at time zone (select 'x' where pg_sleep(1) is null)",
             "select f(1 opt pg_sleep(1)) from t",
             "select max(x opt pg_sleep(1)) over (partition by y) from t",
+            "select u&\"pg_termin\\0061te_backend\"(1)",
+            "select U&\"PG_SL\\0045EP\"(1)",
+            "select u&\"pg_sl\\+000065ep\"(1)",
+            "select u&\"pg_\\0073le\\0065p\"(1)",
     })
     void rejectsForbiddenFunctionsAnywhereInTheTree(String sql) {
         assertThatThrownBy(() -> guard.check(sql))
