@@ -82,16 +82,11 @@ public final class PostgresDialect implements Dialect {
 
     @Override
     public ErrorKind classify(SQLException exception) {
-        switch (Objects.requireNonNullElse(exception.getSQLState(), "")) {
-            case "42P01":
-            case "42703":
-                return ErrorKind.UNKNOWN_IDENTIFIER;
-            case "42501":
-                return ErrorKind.PERMISSION;
-            case "57014":
-                return ErrorKind.TIMEOUT;
-            default:
-                return ErrorKind.OTHER;
-        }
+        return switch (Objects.requireNonNullElse(exception.getSQLState(), "")) {
+            case "42P01", "42703" -> ErrorKind.UNKNOWN_IDENTIFIER;
+            case "42501" -> ErrorKind.PERMISSION;
+            case "57014" -> ErrorKind.TIMEOUT;
+            default -> ErrorKind.OTHER;
+        };
     }
 }

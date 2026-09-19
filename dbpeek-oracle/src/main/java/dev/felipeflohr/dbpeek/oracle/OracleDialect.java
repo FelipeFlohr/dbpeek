@@ -116,16 +116,11 @@ public final class OracleDialect implements Dialect {
 
     @Override
     public ErrorKind classify(SQLException exception) {
-        switch (exception.getErrorCode()) {
-            case TABLE_DOES_NOT_EXIST:
-            case INVALID_IDENTIFIER:
-                return ErrorKind.UNKNOWN_IDENTIFIER;
-            case INSUFFICIENT_PRIVILEGES:
-                return ErrorKind.PERMISSION;
-            case USER_REQUESTED_CANCEL:
-                return ErrorKind.TIMEOUT;
-            default:
-                return ErrorKind.OTHER;
-        }
+        return switch (exception.getErrorCode()) {
+            case TABLE_DOES_NOT_EXIST, INVALID_IDENTIFIER -> ErrorKind.UNKNOWN_IDENTIFIER;
+            case INSUFFICIENT_PRIVILEGES -> ErrorKind.PERMISSION;
+            case USER_REQUESTED_CANCEL -> ErrorKind.TIMEOUT;
+            default -> ErrorKind.OTHER;
+        };
     }
 }

@@ -61,16 +61,16 @@ public abstract class DialectContractTest {
     }
 
     protected ConnectionSpec spec() {
-        return specWith(ConnectionSpec.DEFAULT_QUERY_TIMEOUT, SMALL_MAX_ROWS);
+        return specWith(ConnectionSpec.DEFAULT_QUERY_TIMEOUT);
     }
 
-    private ConnectionSpec specWith(Duration timeout, int maxRows) {
+    private ConnectionSpec specWith(Duration timeout) {
         return ConnectionSpec.builder()
                 .url(fixture().jdbcUrl())
                 .username(fixture().username())
                 .password(fixture().password())
                 .queryTimeout(timeout)
-                .maxRows(maxRows)
+                .maxRows(SMALL_MAX_ROWS)
                 .build();
     }
 
@@ -164,7 +164,7 @@ public abstract class DialectContractTest {
         Optional<String> slowQuery = fixture().slowQuery();
         assumeThat(slowQuery).as("this fixture declares no slow query; timeout not verifiable").isPresent();
 
-        try (ReadOnlyConnection conn = DbPeek.open(specWith(Duration.ofSeconds(1), SMALL_MAX_ROWS), dialect())) {
+        try (ReadOnlyConnection conn = DbPeek.open(specWith(Duration.ofSeconds(1)), dialect())) {
             assertThatThrownBy(() -> conn.query(slowQuery.get()))
                     .isInstanceOf(QueryExecutionException.class)
                     .extracting("kind").isEqualTo(ErrorKind.TIMEOUT);

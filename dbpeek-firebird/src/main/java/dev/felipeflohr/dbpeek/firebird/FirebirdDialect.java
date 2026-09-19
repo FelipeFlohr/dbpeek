@@ -48,16 +48,11 @@ public final class FirebirdDialect implements Dialect {
 
     @Override
     public ErrorKind classify(SQLException exception) {
-        switch (Objects.requireNonNullElse(exception.getSQLState(), "")) {
-            case "42S02":
-            case "42S22":
-                return ErrorKind.UNKNOWN_IDENTIFIER;
-            case "28000":
-                return ErrorKind.PERMISSION;
-            case "HY008":
-                return ErrorKind.TIMEOUT;
-            default:
-                return ErrorKind.OTHER;
-        }
+        return switch (Objects.requireNonNullElse(exception.getSQLState(), "")) {
+            case "42S02", "42S22" -> ErrorKind.UNKNOWN_IDENTIFIER;
+            case "28000" -> ErrorKind.PERMISSION;
+            case "HY008" -> ErrorKind.TIMEOUT;
+            default -> ErrorKind.OTHER;
+        };
     }
 }

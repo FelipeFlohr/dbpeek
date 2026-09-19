@@ -63,7 +63,7 @@ class ResultSetMapperTest {
     void mapsRowsKeepingNulls() throws SQLException {
         when(resultSet.next()).thenReturn(true, true, false);
         when(resultSet.getObject(1)).thenReturn(1, 2);
-        when(resultSet.getObject(2)).thenReturn("Ada", null);
+        when(resultSet.getObject(2)).thenReturn("Ada", (Object) null);
 
         MappedRows mapped = new ResultSetMapper(PLAIN_DIALECT).map(resultSet, connection, 10);
 
