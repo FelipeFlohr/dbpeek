@@ -29,7 +29,7 @@ public final class DriverConnector {
     public static Properties connectionProperties(ConnectionSpec spec, Dialect dialect) {
         Properties properties = new Properties();
         properties.putAll(spec.properties());
-        properties.putAll(dialect.connectionProperties());
+        properties.putAll(dialect.connectionProperties(spec.properties()));
         properties.setProperty(USER, spec.username());
         properties.setProperty(PASSWORD, spec.password());
         return properties;

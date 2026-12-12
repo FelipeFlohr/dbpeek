@@ -19,6 +19,10 @@ public interface Dialect {
         return Map.of();
     }
 
+    default Map<String, String> connectionProperties(Map<String, String> requested) {
+        return connectionProperties();
+    }
+
     default void beginReadOnlyTransaction(Connection connection) throws SQLException {
     }
 

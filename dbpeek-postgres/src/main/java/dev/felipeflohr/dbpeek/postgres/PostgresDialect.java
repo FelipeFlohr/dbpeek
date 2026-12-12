@@ -26,9 +26,13 @@ public final class PostgresDialect implements Dialect {
     private static final String URL_PREFIX = "jdbc:postgresql:";
     private static final String TIMESTAMP_WITH_TIME_ZONE = "timestamptz";
 
+    private static final String READ_ONLY = "readOnly";
+    private static final String OPTIONS = "options";
+    private static final String READ_ONLY_SESSION = "-c default_transaction_read_only=on";
+
     private static final Map<String, String> READ_ONLY_PROPERTIES = Map.of(
-            "readOnly", "true",
-            "options", "-c default_transaction_read_only=on"
+            READ_ONLY, "true",
+            OPTIONS, READ_ONLY_SESSION
     );
 
     private static final Set<String> FORBIDDEN_FUNCTIONS = Set.of(
@@ -68,6 +72,18 @@ public final class PostgresDialect implements Dialect {
     @Override
     public Map<String, String> connectionProperties() {
         return READ_ONLY_PROPERTIES;
+    }
+
+    @Override
+    public Map<String, String> connectionProperties(Map<String, String> requested) {
+        String requestedOptions = requested.get(OPTIONS);
+        if (requestedOptions == null || requestedOptions.isBlank()) {
+            return READ_ONLY_PROPERTIES;
+        }
+        return Map.of(
+                READ_ONLY, "true",
+                OPTIONS, requestedOptions.strip() + " " + READ_ONLY_SESSION
+        );
     }
 
     @Override

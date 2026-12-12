@@ -75,6 +75,25 @@ class DriverConnectorTest {
     }
 
     @Test
+    void dialectSeesTheRequestedPropertiesWhenItForcesItsOwn() {
+        Dialect appending = new Dialect() {
+            @Override
+            public String driverClassName() {
+                return "no.such.Driver";
+            }
+
+            @Override
+            public Map<String, String> connectionProperties(Map<String, String> requested) {
+                return Map.of("options", requested.get("options") + " forced");
+            }
+        };
+
+        Properties properties = DriverConnector.connectionProperties(specWith(Map.of("options", "requested")), appending);
+
+        assertThat(properties).containsEntry("options", "requested forced");
+    }
+
+    @Test
     void credentialsAlwaysComeFromTheSpec() {
         Properties properties = DriverConnector.connectionProperties(
                 specWith(Map.of("user", "evil", "password", "x")),

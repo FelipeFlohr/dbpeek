@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -24,6 +25,23 @@ class DialectDefaultsTest {
         Dialect dialect = () -> "test.driver";
 
         assertThat(dialect.connectionProperties()).isEmpty();
+    }
+
+    @Test
+    void requestAwareConnectionPropertiesFallBackToTheForcedOnes() {
+        Dialect dialect = new Dialect() {
+            @Override
+            public String driverClassName() {
+                return "test.driver";
+            }
+
+            @Override
+            public Map<String, String> connectionProperties() {
+                return Map.of("forced", "yes");
+            }
+        };
+
+        assertThat(dialect.connectionProperties(Map.of("requested", "1"))).isEqualTo(Map.of("forced", "yes"));
     }
 
     @Test
