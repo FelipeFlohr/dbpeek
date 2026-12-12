@@ -6,6 +6,7 @@ import java.sql.Blob;
 import java.sql.Clob;
 import java.sql.Date;
 import java.sql.SQLException;
+import java.sql.SQLXML;
 import java.sql.Time;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -28,6 +29,9 @@ final class ValueNormalizer {
         }
         if (value instanceof Blob blob) {
             return blob.getBytes(1, Math.toIntExact(blob.length()));
+        }
+        if (value instanceof SQLXML xml) {
+            return xml.getString();
         }
         if (value instanceof Timestamp timestamp) {
             return timestamp.toLocalDateTime();

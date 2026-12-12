@@ -134,6 +134,16 @@
                 <version>${ojdbc.version}</version>
             </dependency>
             <dependency>
+                <groupId>com.oracle.database.xml</groupId>
+                <artifactId>xdb</artifactId>
+                <version>${ojdbc.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.oracle.database.xml</groupId>
+                <artifactId>xmlparserv2</artifactId>
+                <version>${ojdbc.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>org.firebirdsql.jdbc</groupId>
                 <artifactId>jaybird</artifactId>
                 <version>${jaybird.version}</version>

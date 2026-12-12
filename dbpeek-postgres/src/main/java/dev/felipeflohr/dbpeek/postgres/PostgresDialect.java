@@ -11,6 +11,9 @@ import org.postgresql.util.PGobject;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -21,6 +24,7 @@ public final class PostgresDialect implements Dialect {
     public static final PostgresDialect INSTANCE = new PostgresDialect();
 
     private static final String URL_PREFIX = "jdbc:postgresql:";
+    private static final String TIMESTAMP_WITH_TIME_ZONE = "timestamptz";
 
     private static final Map<String, String> READ_ONLY_PROPERTIES = Map.of(
             "readOnly", "true",
@@ -80,7 +84,13 @@ public final class PostgresDialect implements Dialect {
 
     @Override
     public @Nullable Object normalizeValue(@Nullable Object value, Column column, Connection connection) {
-        return value instanceof PGobject pgObject ? pgObject.getValue() : value;
+        if (value instanceof PGobject pgObject) {
+            return pgObject.getValue();
+        }
+        if (value instanceof LocalDateTime localDateTime && TIMESTAMP_WITH_TIME_ZONE.equals(column.typeName())) {
+            return localDateTime.atZone(ZoneId.systemDefault()).toOffsetDateTime().withOffsetSameInstant(ZoneOffset.UTC);
+        }
+        return value;
     }
 
     @Override

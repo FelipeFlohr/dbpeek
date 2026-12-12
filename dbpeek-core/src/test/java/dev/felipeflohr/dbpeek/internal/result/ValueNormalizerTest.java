@@ -7,6 +7,7 @@ import java.sql.Blob;
 import java.sql.Clob;
 import java.sql.Date;
 import java.sql.SQLException;
+import java.sql.SQLXML;
 import java.sql.Time;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -40,6 +41,14 @@ class ValueNormalizerTest {
         when(blob.getBytes(1, 2)).thenReturn(new byte[]{1, 2});
 
         assertThat(normalizer.fromJdbc(blob)).isEqualTo(new byte[]{1, 2});
+    }
+
+    @Test
+    void convertsSqlXmlToString() throws SQLException {
+        SQLXML xml = mock(SQLXML.class);
+        when(xml.getString()).thenReturn("<a>1</a>");
+
+        assertThat(normalizer.fromJdbc(xml)).isEqualTo("<a>1</a>");
     }
 
     @Test
