@@ -26,6 +26,7 @@ import java.sql.Types;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -42,6 +43,7 @@ import static org.mockito.Mockito.when;
 class QueryExecutorTest {
 
     private static final String SQL = "select id from t";
+    private static final Duration SLOW_CANCEL = Duration.ofMillis(300);
 
     static class StubDialect implements Dialect {
         @Override
@@ -190,6 +192,33 @@ class QueryExecutorTest {
                 .extracting("kind").isEqualTo(ErrorKind.TIMEOUT);
         verify(statement).cancel();
         verify(connection).rollback();
+    }
+
+    @Test
+    void errorDeliveredWhileTheCancelIsStillRunningIsATimeoutAndRollbackWaitsForTheCancel() throws SQLException {
+        givenStatement();
+        CountDownLatch cancelStarted = new CountDownLatch(1);
+        AtomicBoolean cancelReturned = new AtomicBoolean();
+        AtomicBoolean rolledBackDuringCancel = new AtomicBoolean();
+        doAnswer(invocation -> {
+            cancelStarted.countDown();
+            Thread.sleep(SLOW_CANCEL.toMillis());
+            cancelReturned.set(true);
+            return null;
+        }).when(statement).cancel();
+        when(statement.executeQuery(SQL)).thenAnswer(invocation -> {
+            cancelStarted.await(10, TimeUnit.SECONDS);
+            throw new SQLException("operation was cancelled", "HY008", 0);
+        });
+        doAnswer(invocation -> {
+            rolledBackDuringCancel.set(!cancelReturned.get());
+            return null;
+        }).when(connection).rollback();
+
+        assertThatThrownBy(() -> new QueryExecutor(dialect).execute(connection, SQL, new QueryLimits(Duration.ofSeconds(1), 5)))
+                .isInstanceOf(QueryExecutionException.class)
+                .extracting("kind").isEqualTo(ErrorKind.TIMEOUT);
+        assertThat(rolledBackDuringCancel).isFalse();
     }
 
     @Test
