@@ -36,6 +36,8 @@ class SyntaxGuardTest {
             "SELECT * FROM t FOR FETCH ONLY",
             "SELECT * FROM t -- trailing comment",
             "SELECT next_run, value FROM t WHERE for_id = 1",
+            "SELECT some_seq.currval FROM dual",
+            "SELECT nextval FROM t",
             "SELECT max(x) OVER (PARTITION BY y ORDER BY z) FROM t",
             "SELECT row_number() OVER (ORDER BY z) FROM t",
             "SELECT now() AT TIME ZONE 'utc' FROM t",
@@ -167,6 +169,21 @@ class SyntaxGuardTest {
         assertThatThrownBy(() -> guard.check(sql))
                 .isInstanceOf(QueryRejectedException.class)
                 .hasMessageContaining("NEXT VALUE FOR")
+                .extracting("layer").isEqualTo(GuardLayer.SYNTAX);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT some_seq.NEXTVAL FROM dual",
+            "SELECT some_seq.nextval FROM dual",
+            "SELECT \"SOME_SEQ\".\"NEXTVAL\" FROM dual",
+            "SELECT app.some_seq.NEXTVAL FROM dual",
+            "SELECT id FROM t WHERE id = some_seq.NEXTVAL",
+    })
+    void rejectsOracleSequencePseudoColumn(String sql) {
+        assertThatThrownBy(() -> guard.check(sql))
+                .isInstanceOf(QueryRejectedException.class)
+                .hasMessageContaining("NEXTVAL")
                 .extracting("layer").isEqualTo(GuardLayer.SYNTAX);
     }
 

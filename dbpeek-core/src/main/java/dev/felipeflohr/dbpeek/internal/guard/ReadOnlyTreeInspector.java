@@ -4,6 +4,7 @@ import net.sf.jsqlparser.expression.AnalyticExpression;
 import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.expression.Function;
 import net.sf.jsqlparser.expression.NextValExpression;
+import net.sf.jsqlparser.schema.Column;
 import net.sf.jsqlparser.expression.TimezoneExpression;
 import net.sf.jsqlparser.statement.Statement;
 import net.sf.jsqlparser.statement.select.ForMode;
@@ -24,6 +25,8 @@ import java.util.Locale;
 import java.util.Set;
 
 final class ReadOnlyTreeInspector extends TablesNamesFinder<Void> {
+
+    private static final String SEQUENCE_NEXT_VALUE = "nextval";
 
     private final List<List<String>> forbiddenSegments;
     private final Set<String> violations = new LinkedHashSet<>();
@@ -111,6 +114,14 @@ final class ReadOnlyTreeInspector extends TablesNamesFinder<Void> {
     public <S> Void visit(NextValExpression nextValExpression, S context) {
         violations.add("NEXT VALUE FOR is not allowed");
         return null;
+    }
+
+    @Override
+    public <S> Void visit(Column column, S context) {
+        if (column.getTable() != null && normalizedSegments(column.getColumnName()).equals(List.of(SEQUENCE_NEXT_VALUE))) {
+            violations.add("sequence pseudo-column NEXTVAL is not allowed");
+        }
+        return super.visit(column, context);
     }
 
     private <S> void visitKeywordArguments(@Nullable List<Function.KeywordArgument> arguments, S context) {
