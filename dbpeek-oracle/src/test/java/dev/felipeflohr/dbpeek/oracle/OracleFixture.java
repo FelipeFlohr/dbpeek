@@ -2,15 +2,18 @@ package dev.felipeflohr.dbpeek.oracle;
 
 import dev.felipeflohr.dbpeek.testkit.DatabaseFixture;
 import lombok.RequiredArgsConstructor;
-import org.testcontainers.oracle.OracleContainer;
+import org.testcontainers.containers.JdbcDatabaseContainer;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 
 @RequiredArgsConstructor
 final class OracleFixture implements DatabaseFixture {
 
-    private final OracleContainer container;
+    static final String SEQUENCE = "dbpeek_contract_seq";
+
+    private final JdbcDatabaseContainer<?> container;
 
     @Override
     public String jdbcUrl() {
@@ -30,6 +33,16 @@ final class OracleFixture implements DatabaseFixture {
     @Override
     public Optional<String> slowQuery() {
         return Optional.of("SELECT COUNT(*) FROM all_objects a, all_objects b, all_objects c");
+    }
+
+    @Override
+    public List<String> setupStatements() {
+        return List.of("CREATE SEQUENCE " + SEQUENCE + " NOCACHE");
+    }
+
+    @Override
+    public List<String> teardownStatements() {
+        return List.of("DROP SEQUENCE " + SEQUENCE);
     }
 
     @Override

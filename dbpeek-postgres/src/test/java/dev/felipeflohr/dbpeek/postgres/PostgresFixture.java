@@ -11,6 +11,8 @@ import java.util.Optional;
 @RequiredArgsConstructor
 final class PostgresFixture implements DatabaseFixture {
 
+    static final String SEQUENCE = "dbpeek_contract_seq";
+
     private final PostgreSQLContainer container;
 
     @Override
@@ -31,6 +33,16 @@ final class PostgresFixture implements DatabaseFixture {
     @Override
     public Optional<String> slowQuery() {
         return Optional.of("SELECT pg_sleep(5)");
+    }
+
+    @Override
+    public List<String> setupStatements() {
+        return List.of("CREATE SEQUENCE " + SEQUENCE);
+    }
+
+    @Override
+    public List<String> teardownStatements() {
+        return List.of("DROP SEQUENCE " + SEQUENCE);
     }
 
     @Override
