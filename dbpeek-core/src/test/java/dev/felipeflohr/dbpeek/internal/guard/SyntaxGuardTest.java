@@ -179,6 +179,8 @@ class SyntaxGuardTest {
             "SELECT \"SOME_SEQ\".\"NEXTVAL\" FROM dual",
             "SELECT app.some_seq.NEXTVAL FROM dual",
             "SELECT id FROM t WHERE id = some_seq.NEXTVAL",
+            "SELECT some_seq.nextval@remote FROM dual",
+            "SELECT app.some_seq.NEXTVAL@remote.example.com FROM dual",
     })
     void rejectsOracleSequencePseudoColumn(String sql) {
         assertThatThrownBy(() -> guard.check(sql))
