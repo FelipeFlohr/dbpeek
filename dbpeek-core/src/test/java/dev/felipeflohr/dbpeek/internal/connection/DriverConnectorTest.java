@@ -1,62 +1,38 @@
 package dev.felipeflohr.dbpeek.internal.connection;
 
-import dev.felipeflohr.dbpeek.GenericDialect;
 import dev.felipeflohr.dbpeek.api.ConnectionException;
 import dev.felipeflohr.dbpeek.api.ConnectionSpec;
-import org.jspecify.annotations.Nullable;
+import dev.felipeflohr.dbpeek.api.Dialect;
 import org.junit.jupiter.api.Test;
 
 import java.sql.Connection;
-import java.sql.Driver;
-import java.sql.DriverPropertyInfo;
 import java.sql.SQLException;
+import java.util.Map;
 import java.util.Properties;
-import java.util.logging.Logger;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 class DriverConnectorTest {
 
-    private static final ConnectionSpec SPEC = ConnectionSpec.builder().url("jdbc:fake://db").username("u").build();
+    private static final ConnectionSpec SPEC = specWith(Map.of());
+    private static final Dialect UNLOADABLE_DIALECT = () -> "no.such.Driver";
 
-    public static class RefusingDriver implements Driver {
-        @Override
-        public @Nullable Connection connect(String url, Properties info) throws SQLException {
-            return null;
-        }
+    private static final class RecordingDriver extends StubDriver {
 
-        @Override
-        public boolean acceptsURL(String url) {
-            return false;
-        }
+        private final Connection connection = mock(Connection.class);
+        private Properties received = new Properties();
 
         @Override
-        public DriverPropertyInfo[] getPropertyInfo(String url, Properties info) {
-            return new DriverPropertyInfo[0];
-        }
-
-        @Override
-        public int getMajorVersion() {
-            return 1;
-        }
-
-        @Override
-        public int getMinorVersion() {
-            return 0;
-        }
-
-        @Override
-        public boolean jdbcCompliant() {
-            return false;
-        }
-
-        @Override
-        public Logger getParentLogger() {
-            return Logger.getGlobal();
+        public Connection connect(String url, Properties info) {
+            received = info;
+            return connection;
         }
     }
 
-    public static final class FailingDriver extends RefusingDriver {
+    private static final class FailingDriver extends StubDriver {
+
         @Override
         public Connection connect(String url, Properties info) throws SQLException {
             throw new SQLException("host unreachable");
@@ -64,24 +40,70 @@ class DriverConnectorTest {
     }
 
     @Test
-    void failsWhenDriverClassIsMissing() {
-        assertThatThrownBy(() -> new DriverConnector().connect(SPEC, new GenericDialect("no.such.Driver")))
-                .isInstanceOf(ConnectionException.class)
-                .hasMessageContaining("no.such.Driver");
+    void connectsWithTheGivenDriverWithoutLoadingItsClassByName() {
+        RecordingDriver driver = new RecordingDriver();
+
+        Connection connection = new DriverConnector().connect(SPEC, UNLOADABLE_DIALECT, driver);
+
+        assertThat(connection).isSameAs(driver.connection);
+        assertThat(driver.received).containsEntry("user", "reader").containsEntry("password", "pw");
     }
 
     @Test
-    void failsWhenDriverDoesNotAcceptTheUrl() {
-        assertThatThrownBy(() -> new DriverConnector().connect(SPEC, new GenericDialect(RefusingDriver.class.getName())))
+    void failsWhenTheDriverDoesNotAcceptTheUrl() {
+        assertThatThrownBy(() -> new DriverConnector().connect(SPEC, UNLOADABLE_DIALECT, new StubDriver()))
                 .isInstanceOf(ConnectionException.class)
                 .hasMessageContaining("does not accept");
     }
 
     @Test
     void wrapsConnectionFailures() {
-        assertThatThrownBy(() -> new DriverConnector().connect(SPEC, new GenericDialect(FailingDriver.class.getName())))
+        assertThatThrownBy(() -> new DriverConnector().connect(SPEC, UNLOADABLE_DIALECT, new FailingDriver()))
                 .isInstanceOf(ConnectionException.class)
                 .hasMessageContaining("host unreachable")
                 .hasCauseInstanceOf(SQLException.class);
+    }
+
+    @Test
+    void dialectPropertiesOverrideSpecProperties() {
+        Properties properties = DriverConnector.connectionProperties(
+                specWith(Map.of("readOnly", "false", "ssl", "true")),
+                dialectForcing(Map.of("readOnly", "true"))
+        );
+
+        assertThat(properties).containsEntry("readOnly", "true").containsEntry("ssl", "true");
+    }
+
+    @Test
+    void credentialsAlwaysComeFromTheSpec() {
+        Properties properties = DriverConnector.connectionProperties(
+                specWith(Map.of("user", "evil", "password", "x")),
+                dialectForcing(Map.of("user", "evil2", "password", "y"))
+        );
+
+        assertThat(properties).containsEntry("user", "reader").containsEntry("password", "pw");
+    }
+
+    private static ConnectionSpec specWith(Map<String, String> properties) {
+        return ConnectionSpec.builder()
+                .url("jdbc:fake://db")
+                .username("reader")
+                .password("pw")
+                .properties(properties)
+                .build();
+    }
+
+    private static Dialect dialectForcing(Map<String, String> properties) {
+        return new Dialect() {
+            @Override
+            public String driverClassName() {
+                return "no.such.Driver";
+            }
+
+            @Override
+            public Map<String, String> connectionProperties() {
+                return properties;
+            }
+        };
     }
 }

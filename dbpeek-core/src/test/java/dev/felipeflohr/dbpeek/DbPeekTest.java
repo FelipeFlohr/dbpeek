@@ -3,6 +3,7 @@ package dev.felipeflohr.dbpeek;
 import dev.felipeflohr.dbpeek.api.ConnectionException;
 import dev.felipeflohr.dbpeek.api.ConnectionSpec;
 import dev.felipeflohr.dbpeek.api.Dialect;
+import dev.felipeflohr.dbpeek.api.QueryRejectedException;
 import dev.felipeflohr.dbpeek.api.ReadOnlyConnection;
 import org.junit.jupiter.api.Test;
 
@@ -18,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 class DbPeekTest {
 
@@ -142,6 +144,39 @@ class DbPeekTest {
 
         assertThat(ReadOnlyFailingDriver.lastConnection).isNotNull();
         verify(ReadOnlyFailingDriver.lastConnection).close();
+    }
+
+    @Test
+    void opensWithAGivenDriverAndAppliesReadOnlyMode() throws SQLException {
+        AcceptingDriver driver = new AcceptingDriver();
+
+        ReadOnlyConnection connection = DbPeek.open(SPEC, new GenericDialect("no.such.Driver"), driver);
+
+        verify(AcceptingDriver.lastConnection).setAutoCommit(false);
+        verify(AcceptingDriver.lastConnection).setReadOnly(true);
+        assertThatThrownBy(() -> connection.query("INSERT INTO t VALUES (1)")).isInstanceOf(QueryRejectedException.class);
+        connection.close();
+    }
+
+    @Test
+    void openWithAGivenDriverStillChecksTheUrl() {
+        Driver driver = mock(Driver.class);
+        Dialect oracleOnly = new Dialect() {
+            @Override
+            public String driverClassName() {
+                return "no.such.Driver";
+            }
+
+            @Override
+            public boolean accepts(String jdbcUrl) {
+                return jdbcUrl.startsWith("jdbc:oracle:");
+            }
+        };
+
+        assertThatThrownBy(() -> DbPeek.open(SPEC, oracleOnly, driver))
+                .isInstanceOf(ConnectionException.class)
+                .hasMessageContaining("does not accept");
+        verifyNoInteractions(driver);
     }
 
     @Test

@@ -1,6 +1,7 @@
 package dev.felipeflohr.dbpeek.internal.connection;
 
 import dev.felipeflohr.dbpeek.api.ConnectionException;
+import dev.felipeflohr.dbpeek.api.QueryLimits;
 import dev.felipeflohr.dbpeek.api.QueryResult;
 import dev.felipeflohr.dbpeek.api.ReadOnlyConnection;
 import dev.felipeflohr.dbpeek.internal.execution.QueryExecutor;
@@ -15,18 +16,30 @@ public final class JdbcReadOnlyConnection implements ReadOnlyConnection {
     private final Connection connection;
     private final List<QueryGuard> guards;
     private final QueryExecutor executor;
+    private final QueryLimits defaultLimits;
 
-    public JdbcReadOnlyConnection(Connection connection, List<QueryGuard> guards, QueryExecutor executor) {
+    public JdbcReadOnlyConnection(
+            Connection connection,
+            List<QueryGuard> guards,
+            QueryExecutor executor,
+            QueryLimits defaultLimits
+    ) {
         this.connection = connection;
         this.guards = List.copyOf(guards);
         this.executor = executor;
+        this.defaultLimits = defaultLimits;
     }
 
     @Override
     public QueryResult query(String sql) {
+        return query(sql, defaultLimits);
+    }
+
+    @Override
+    public QueryResult query(String sql, QueryLimits limits) {
         ensureOpen();
         guards.forEach(guard -> guard.check(sql));
-        return executor.execute(connection, sql);
+        return executor.execute(connection, sql, limits);
     }
 
     @Override

@@ -16,6 +16,14 @@ final class SqlExceptionClassifier {
 
     QueryExecutionException classify(SQLException exception) {
         ErrorKind kind = exception instanceof SQLTimeoutException ? ErrorKind.TIMEOUT : dialect.classify(exception);
+        return toException(exception, kind);
+    }
+
+    QueryExecutionException timeout(SQLException exception) {
+        return toException(exception, ErrorKind.TIMEOUT);
+    }
+
+    private static QueryExecutionException toException(SQLException exception, ErrorKind kind) {
         String message = Objects.requireNonNullElse(exception.getMessage(), exception.getClass().getSimpleName());
         return new QueryExecutionException(message, exception.getSQLState(), exception.getErrorCode(), kind, exception);
     }
