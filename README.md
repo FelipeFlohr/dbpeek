@@ -61,12 +61,16 @@ try (ReadOnlyConnection conn = DbPeek.open(spec, OracleDialect.INSTANCE, driver)
 ```
 
 `ConnectionSpec.properties(Map<String, String>)` carries extra JDBC connection properties. A dialect can
-force properties of its own through `Dialect.connectionProperties()`; those always win over the
-caller's:
+force properties of its own through `Dialect.connectionProperties()`, or through
+`connectionProperties(Map<String, String> requested)` when it needs to see what the caller asked for.
+The forced properties win over the caller's properties, and `user`/`password` always come from the
+`ConnectionSpec`. Parameters written into the JDBC URL itself are the driver's business: pgjdbc, for
+one, lets them win over every property, so keep credentials and read-only settings out of the URL. The
+guards and the read-only transaction still hold either way.
 
 | Dialect    | Forced properties                                                 | Why |
 |------------|-------------------------------------------------------------------|-----|
-| PostgreSQL | `readOnly=true`, `options=-c default_transaction_read_only=on`    | The session itself starts read-only, so even a raw `setReadOnly(false)` cannot write. |
+| PostgreSQL | `readOnly=true`, `options=-c default_transaction_read_only=on` (appended after the caller's own `options`, such as a `search_path`) | The session itself starts read-only, so even a raw `setReadOnly(false)` cannot write. |
 | Oracle     | `oracle.net.disableOob=true`                                      | Oracle 11g cancels a statement with TCP out-of-band data, which forwarded ports and SSH tunnels drop; in-band breaks make the query timeout work through them. |
 | Firebird   | none                                                              | Jaybird switches the transaction back to read-write on `setReadOnly(false)`, so no property keeps it read-only; the four layers below do. |
 
@@ -86,8 +90,9 @@ by a dialect. A dialect can only add restrictions.
    (fail-closed, no escape hatch). The tree is then inspected at every level — including inside window
    `PARTITION BY`, aggregate `ORDER BY`, `AT TIME ZONE`, and the `SUBSTRING`/`POSITION`/`OVERLAY` special
    syntaxes, not just ordinary argument lists — for `SELECT ... INTO`, `FOR UPDATE` / `FOR SHARE`,
-   data-modifying CTEs, `EXPLAIN` of anything but a `SELECT`, `NEXT VALUE FOR` / `NEXTVAL FOR` (rejected
-   unconditionally, in every dialect, since sequence advancement is never read-only), and any function on
+   data-modifying CTEs, `EXPLAIN` of anything but a `SELECT`, `NEXT VALUE FOR` / `NEXTVAL FOR` and
+   Oracle's `sequence.NEXTVAL` (also through a database link, `sequence.NEXTVAL@link`), all rejected
+   unconditionally, in every dialect, since sequence advancement is never read-only, and any function on
    the dialect's forbidden list. Function names are matched after unquoting and decoding, so
    `"pg_terminate_backend"`, `` `pg_terminate_backend` `` and PostgreSQL's `U&"..."` Unicode-escape form
    all resolve to the same denied name; Oracle's `package.function` calls (`UTL_HTTP.REQUEST`,

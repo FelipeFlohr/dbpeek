@@ -18,21 +18,9 @@ import java.sql.Statement;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Oracle dialect. Oracle's driver ignores {@code Connection.setReadOnly}, so this dialect issues
- * {@code SET TRANSACTION READ ONLY} at the start of every transaction, forbids the system package
- * functions that reach the network, the filesystem, another session or the dynamic-SQL engine from
- * inside a plain {@code SELECT}, and converts the {@code oracle.sql} temporal and interval types
- * the driver returns from {@code getObject}.
- *
- * <p>The denylist cannot close every hole: a user-defined PL/SQL function declared with
- * {@code PRAGMA AUTONOMOUS_TRANSACTION} commits its own writes even inside a read-only
- * transaction, and no list of names can recognise an arbitrary user-defined function.
- */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class OracleDialect implements Dialect {
 
-    /** The single instance; the dialect has no state. */
     public static final OracleDialect INSTANCE = new OracleDialect();
 
     private static final String URL_PREFIX = "jdbc:oracle:";
