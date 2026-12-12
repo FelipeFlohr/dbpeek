@@ -11,23 +11,21 @@ import org.postgresql.util.PGobject;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/**
- * PostgreSQL dialect. Adds a per-transaction {@code SET TRANSACTION READ ONLY}, forbids the
- * administrative, locking, replication, large-object, filesystem and remote-access functions a
- * read-only transaction does not reliably block, along with the XML functions that execute an
- * arbitrary SQL string of their own, and turns {@link PGobject} values (json, jsonb, inet,
- * interval...) into strings.
- */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PostgresDialect implements Dialect {
 
-    /** The single instance; the dialect has no state. */
     public static final PostgresDialect INSTANCE = new PostgresDialect();
 
     private static final String URL_PREFIX = "jdbc:postgresql:";
+
+    private static final Map<String, String> READ_ONLY_PROPERTIES = Map.of(
+            "readOnly", "true",
+            "options", "-c default_transaction_read_only=on"
+    );
 
     private static final Set<String> FORBIDDEN_FUNCTIONS = Set.of(
             "pg_terminate_backend", "pg_cancel_backend", "pg_reload_conf", "pg_rotate_logfile",
@@ -61,6 +59,11 @@ public final class PostgresDialect implements Dialect {
     @Override
     public boolean accepts(String jdbcUrl) {
         return jdbcUrl.startsWith(URL_PREFIX);
+    }
+
+    @Override
+    public Map<String, String> connectionProperties() {
+        return READ_ONLY_PROPERTIES;
     }
 
     @Override

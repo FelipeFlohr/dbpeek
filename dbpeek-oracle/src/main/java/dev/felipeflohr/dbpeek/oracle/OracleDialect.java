@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -35,6 +36,8 @@ public final class OracleDialect implements Dialect {
     public static final OracleDialect INSTANCE = new OracleDialect();
 
     private static final String URL_PREFIX = "jdbc:oracle:";
+
+    private static final Map<String, String> IN_BAND_BREAKS = Map.of("oracle.net.disableOob", "true");
 
     private static final Set<String> FORBIDDEN_FUNCTIONS = Set.of(
             "utl_http.request", "utl_http.request_pieces", "utl_http.begin_request", "utl_http.get_response",
@@ -86,6 +89,11 @@ public final class OracleDialect implements Dialect {
         try (Statement statement = connection.createStatement()) {
             statement.execute("SET TRANSACTION READ ONLY");
         }
+    }
+
+    @Override
+    public Map<String, String> connectionProperties() {
+        return IN_BAND_BREAKS;
     }
 
     @Override
