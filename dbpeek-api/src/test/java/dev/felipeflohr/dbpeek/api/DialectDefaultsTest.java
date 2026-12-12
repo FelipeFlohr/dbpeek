@@ -20,6 +20,13 @@ class DialectDefaultsTest {
     }
 
     @Test
+    void connectionPropertiesEmptyByDefault() {
+        Dialect dialect = () -> "test.driver";
+
+        assertThat(dialect.connectionProperties()).isEmpty();
+    }
+
+    @Test
     void forbiddenFunctionsEmptyByDefault() {
         Dialect dialect = () -> "test.driver";
 
