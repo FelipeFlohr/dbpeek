@@ -1,6 +1,6 @@
 package dev.felipeflohr.dbpeek.testkit;
 
-import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -10,17 +10,21 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
-@RequiredArgsConstructor
-public final class AdminDatabase {
+public final class AdminDatabase implements AutoCloseable {
 
     private final DatabaseFixture fixture;
+    private @Nullable Connection shared;
+
+    public AdminDatabase(DatabaseFixture fixture) {
+        this.fixture = fixture;
+    }
 
     public Connection open() throws SQLException {
         return DriverManager.getConnection(fixture.jdbcUrl(), fixture.username(), fixture.password());
     }
 
     public void execute(String sql) {
-        try (Connection connection = open(); Statement statement = connection.createStatement()) {
+        try (Statement statement = sharedConnection().createStatement()) {
             statement.execute(sql);
         } catch (SQLException e) {
             throw new IllegalStateException("admin statement failed: " + sql, e);
@@ -28,7 +32,7 @@ public final class AdminDatabase {
     }
 
     public void executeWithTimeout(String sql, int timeoutSeconds) {
-        try (Connection connection = open(); Statement statement = connection.createStatement()) {
+        try (Statement statement = sharedConnection().createStatement()) {
             statement.setQueryTimeout(timeoutSeconds);
             statement.execute(sql);
         } catch (SQLException e) {
@@ -37,8 +41,7 @@ public final class AdminDatabase {
     }
 
     public long count(String sql) {
-        try (Connection connection = open();
-             Statement statement = connection.createStatement();
+        try (Statement statement = sharedConnection().createStatement();
              ResultSet resultSet = statement.executeQuery(sql)
         ) {
             resultSet.next();
@@ -49,8 +52,7 @@ public final class AdminDatabase {
     }
 
     public List<String> strings(String sql) {
-        try (Connection connection = open();
-             Statement statement = connection.createStatement();
+        try (Statement statement = sharedConnection().createStatement();
              ResultSet resultSet = statement.executeQuery(sql)
         ) {
             List<String> values = new ArrayList<>();
@@ -64,8 +66,7 @@ public final class AdminDatabase {
     }
 
     public boolean tableExists(String table) {
-        try (Connection connection = open();
-             Statement statement = connection.createStatement();
+        try (Statement statement = sharedConnection().createStatement();
              ResultSet ignored = statement.executeQuery("SELECT COUNT(*) FROM " + table)
         ) {
             return true;
@@ -81,5 +82,27 @@ public final class AdminDatabase {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted while waiting for the schema to settle", e);
         }
+    }
+
+    @Override
+    public void close() {
+        if (shared == null) {
+            return;
+        }
+        try {
+            shared.close();
+        } catch (SQLException e) {
+            throw new IllegalStateException("could not close the admin connection", e);
+        } finally {
+            shared = null;
+        }
+    }
+
+    private Connection sharedConnection() throws SQLException {
+        if (shared == null || shared.isClosed()) {
+            shared = open();
+            shared.setAutoCommit(true);
+        }
+        return shared;
     }
 }

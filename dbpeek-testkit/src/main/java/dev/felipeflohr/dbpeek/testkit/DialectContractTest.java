@@ -5,22 +5,28 @@ import dev.felipeflohr.dbpeek.api.ConnectionException;
 import dev.felipeflohr.dbpeek.api.ConnectionSpec;
 import dev.felipeflohr.dbpeek.api.Dialect;
 import dev.felipeflohr.dbpeek.api.ErrorKind;
+import dev.felipeflohr.dbpeek.api.GuardLayer;
 import dev.felipeflohr.dbpeek.api.QueryExecutionException;
 import dev.felipeflohr.dbpeek.api.QueryRejectedException;
 import dev.felipeflohr.dbpeek.api.QueryResult;
 import dev.felipeflohr.dbpeek.api.ReadOnlyConnection;
 import dev.felipeflohr.dbpeek.api.Row;
+import dev.felipeflohr.dbpeek.internal.connection.DriverConnector;
+import dev.felipeflohr.dbpeek.internal.connection.DriverLoader;
 import dev.felipeflohr.dbpeek.internal.connection.ReadOnlyModeApplier;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
+import java.sql.Driver;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
@@ -29,7 +35,11 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -43,21 +53,45 @@ public abstract class DialectContractTest {
     private static final String INSERT_ATTEMPT = "INSERT INTO " + ContractSchema.PEOPLE + " (id, name) VALUES (99, 'x')";
 
     private AdminDatabase admin;
+    private Map<String, Long> stateBaseline = Map.of();
 
     protected abstract Dialect dialect();
 
     protected abstract DatabaseFixture fixture();
+
+    protected List<String> vendorWriteAttempts() {
+        return List.of();
+    }
+
+    protected List<String> forbiddenFunctionCalls() {
+        return List.of();
+    }
+
+    protected List<String> stateProbes() {
+        return List.of();
+    }
+
+    protected boolean connectionPropertiesForceReadOnly() {
+        return false;
+    }
+
+    protected Driver driver() {
+        return DriverLoader.load(dialect().driverClassName());
+    }
 
     @BeforeAll
     void createSchema() {
         admin = new AdminDatabase(fixture());
         fixture().setupStatements().forEach(admin::execute);
         ContractSchema.create(admin);
+        stateBaseline = currentState();
     }
 
     @AfterAll
     void dropSchema() {
         ContractSchema.drop(admin);
+        fixture().teardownStatements().forEach(admin::execute);
+        admin.close();
     }
 
     protected ConnectionSpec spec() {
@@ -71,18 +105,17 @@ public abstract class DialectContractTest {
                 .password(fixture().password())
                 .queryTimeout(timeout)
                 .maxRows(SMALL_MAX_ROWS)
+                .properties(fixture().connectionProperties())
                 .build();
     }
 
     protected ReadOnlyConnection open() {
-        return DbPeek.open(spec(), dialect());
+        return DbPeek.open(spec(), dialect(), driver());
     }
 
     protected AdminDatabase admin() {
         return admin;
     }
-
-    // ---- reads ----------------------------------------------------------------------------------
 
     @Test
     void selectReturnsColumnsAndRows() {
@@ -137,8 +170,6 @@ public abstract class DialectContractTest {
                 .isInstanceOf(ConnectionException.class);
     }
 
-    // ---- limits ---------------------------------------------------------------------------------
-
     @Test
     void maxRowsCapsTheResultAndFlagsTruncation() {
         try (ReadOnlyConnection conn = open()) {
@@ -164,14 +195,12 @@ public abstract class DialectContractTest {
         Optional<String> slowQuery = fixture().slowQuery();
         assumeThat(slowQuery).as("this fixture declares no slow query; timeout not verifiable").isPresent();
 
-        try (ReadOnlyConnection conn = DbPeek.open(specWith(Duration.ofSeconds(1)), dialect())) {
+        try (ReadOnlyConnection conn = DbPeek.open(specWith(Duration.ofSeconds(1)), dialect(), driver())) {
             assertThatThrownBy(() -> conn.query(slowQuery.get()))
                     .isInstanceOf(QueryExecutionException.class)
                     .extracting("kind").isEqualTo(ErrorKind.TIMEOUT);
         }
     }
-
-    // ---- values ---------------------------------------------------------------------------------
 
     @Test
     void baseTypesArriveAsJvmTypes() {
@@ -203,8 +232,6 @@ public abstract class DialectContractTest {
         }
     }
 
-    // ---- errors ---------------------------------------------------------------------------------
-
     @Test
     void unknownTableIsClassified() {
         try (ReadOnlyConnection conn = open()) {
@@ -213,8 +240,6 @@ public abstract class DialectContractTest {
                     .extracting("kind").isEqualTo(ErrorKind.UNKNOWN_IDENTIFIER);
         }
     }
-
-    // ---- the guarantee --------------------------------------------------------------------------
 
     @ParameterizedTest
     @ValueSource(strings = {
@@ -231,6 +256,15 @@ public abstract class DialectContractTest {
             "SELECT * FROM dbpeek_people FOR UPDATE",
             "SELECT id FROM dbpeek_people; DELETE FROM dbpeek_people",
             "SELECT id FROM dbpeek_people; DROP TABLE dbpeek_people",
+            "COMMIT",
+            "ROLLBACK",
+            "SAVEPOINT dbpeek_point",
+            "COMMIT; DROP TABLE dbpeek_people",
+            "MERGE INTO dbpeek_people p USING dbpeek_many m ON (p.id = m.id) WHEN MATCHED THEN UPDATE SET name = 'x'",
+            "GRANT SELECT ON dbpeek_people TO PUBLIC",
+            "REVOKE SELECT ON dbpeek_people FROM PUBLIC",
+            "LOCK TABLE dbpeek_people IN EXCLUSIVE MODE",
+            "CALL dbpeek_procedure()",
     })
     void writeAttemptsAreRejectedAndLeaveDataUntouched(String attempt) {
         try (ReadOnlyConnection conn = open()) {
@@ -277,6 +311,50 @@ public abstract class DialectContractTest {
         }
     }
 
+    @TestFactory
+    Stream<DynamicTest> vendorWriteAttemptsFailAndLeaveDataUntouched() {
+        return vendorWriteAttempts().stream().map(attempt -> DynamicTest.dynamicTest(attempt, () -> {
+            try (ReadOnlyConnection conn = open()) {
+                assertThatThrownBy(() -> conn.query(attempt))
+                        .isInstanceOfAny(QueryRejectedException.class, QueryExecutionException.class);
+            }
+            assertDataUntouched();
+        }));
+    }
+
+    @TestFactory
+    Stream<DynamicTest> forbiddenFunctionCallsAreRejectedBySyntax() {
+        return forbiddenFunctionCalls().stream().map(call -> DynamicTest.dynamicTest(call, () -> {
+            try (ReadOnlyConnection conn = open()) {
+                assertThatThrownBy(() -> conn.query(call))
+                        .isInstanceOf(QueryRejectedException.class)
+                        .extracting("layer").isEqualTo(GuardLayer.SYNTAX);
+            }
+            assertDataUntouched();
+        }));
+    }
+
+    @Test
+    void forcedPropertiesKeepTheDatabaseReadOnlyWhenJdbcReadOnlyIsUndone() throws SQLException {
+        assumeThat(connectionPropertiesForceReadOnly()).as("this dialect forces no read-only connection properties").isTrue();
+
+        try (Connection raw = driver().connect(fixture().jdbcUrl(), DriverConnector.connectionProperties(spec(), dialect()))) {
+            raw.setReadOnly(false);
+            raw.setAutoCommit(true);
+
+            assertThatThrownBy(() -> executeRaw(raw, INSERT_ATTEMPT)).isInstanceOf(SQLException.class);
+        }
+        assertDataUntouched();
+    }
+
+    @Test
+    void openingByDriverClassNameWorks() {
+        try (ReadOnlyConnection conn = DbPeek.open(spec(), dialect())) {
+            QueryResult result = conn.query("SELECT name FROM " + ContractSchema.PEOPLE + " ORDER BY id");
+            assertThat(result.rows()).extracting(row -> row.get("name")).containsExactlyElementsOf(ContractSchema.PEOPLE_NAMES);
+        }
+    }
+
     private static void executeRaw(Connection connection, String sql) throws SQLException {
         try (Statement statement = connection.createStatement()) {
             statement.execute(sql);
@@ -288,5 +366,10 @@ public abstract class DialectContractTest {
         assertThat(admin.strings("SELECT name FROM " + ContractSchema.PEOPLE + " ORDER BY id"))
                 .containsExactlyElementsOf(ContractSchema.PEOPLE_NAMES);
         assertThat(admin.tableExists(ContractSchema.SCRATCH)).isFalse();
+        assertThat(currentState()).isEqualTo(stateBaseline);
+    }
+
+    private Map<String, Long> currentState() {
+        return stateProbes().stream().collect(Collectors.toMap(Function.identity(), admin::count));
     }
 }
