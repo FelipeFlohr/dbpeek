@@ -18,6 +18,27 @@ class QueryLimitsTest {
     }
 
     @Test
+    void twoArgumentLimitsUseTheDefaultValueLength() {
+        QueryLimits limits = new QueryLimits(Duration.ofSeconds(2), 5);
+
+        assertThat(limits.maxValueLength()).isEqualTo(QueryLimits.DEFAULT_MAX_VALUE_LENGTH).isEqualTo(65_536);
+    }
+
+    @Test
+    void keepsAnExplicitValueLength() {
+        QueryLimits limits = new QueryLimits(Duration.ofSeconds(2), 5, 100);
+
+        assertThat(limits.maxValueLength()).isEqualTo(100);
+    }
+
+    @Test
+    void rejectsValueLengthBelowOne() {
+        assertThatThrownBy(() -> new QueryLimits(Duration.ofSeconds(1), 5, 0))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("maxValueLength");
+    }
+
+    @Test
     void rejectsZeroTimeout() {
         assertThatThrownBy(() -> new QueryLimits(Duration.ZERO, 5))
                 .isInstanceOf(IllegalArgumentException.class)

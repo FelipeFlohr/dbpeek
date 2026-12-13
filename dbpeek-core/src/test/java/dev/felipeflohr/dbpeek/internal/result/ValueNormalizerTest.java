@@ -2,6 +2,7 @@ package dev.felipeflohr.dbpeek.internal.result;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.StringReader;
 import java.math.BigDecimal;
 import java.sql.Blob;
 import java.sql.Clob;
@@ -18,53 +19,107 @@ import java.time.ZoneOffset;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class ValueNormalizerTest {
 
+    private static final int READ_LENGTH = 100;
+    private static final long BEYOND_INT_RANGE = 3_000_000_000L;
+
     private final ValueNormalizer normalizer = new ValueNormalizer();
 
     @Test
-    void convertsClobToString() throws SQLException {
+    void convertsClobToStringAndFreesIt() throws SQLException {
         Clob clob = mock(Clob.class);
         when(clob.length()).thenReturn(5L);
         when(clob.getSubString(1, 5)).thenReturn("hello");
 
-        assertThat(normalizer.fromJdbc(clob)).isEqualTo("hello");
+        assertThat(normalizer.fromJdbc(clob, READ_LENGTH)).isEqualTo("hello");
+        verify(clob).free();
     }
 
     @Test
-    void convertsBlobToBytes() throws SQLException {
+    void readsOnlyTheReadLengthOfAHugeClob() throws SQLException {
+        Clob clob = mock(Clob.class);
+        when(clob.length()).thenReturn(BEYOND_INT_RANGE);
+        when(clob.getSubString(1, READ_LENGTH)).thenReturn("x".repeat(READ_LENGTH));
+
+        assertThat(normalizer.fromJdbc(clob, READ_LENGTH)).asString().hasSize(READ_LENGTH);
+        verify(clob).free();
+    }
+
+    @Test
+    void freesTheClobWhenReadingFails() throws SQLException {
+        Clob clob = mock(Clob.class);
+        SQLException failure = new SQLException("read failed");
+        when(clob.length()).thenReturn(5L);
+        when(clob.getSubString(1, 5)).thenThrow(failure);
+
+        assertThatThrownBy(() -> normalizer.fromJdbc(clob, READ_LENGTH)).isSameAs(failure);
+        verify(clob).free();
+    }
+
+    @Test
+    void keepsTheReadFailureWhenFreeingAlsoFails() throws SQLException {
+        Clob clob = mock(Clob.class);
+        SQLException failure = new SQLException("read failed");
+        SQLException freeFailure = new SQLException("free failed");
+        when(clob.length()).thenReturn(5L);
+        when(clob.getSubString(1, 5)).thenThrow(failure);
+        doThrow(freeFailure).when(clob).free();
+
+        assertThatThrownBy(() -> normalizer.fromJdbc(clob, READ_LENGTH))
+                .isSameAs(failure)
+                .hasSuppressedException(freeFailure);
+    }
+
+    @Test
+    void convertsBlobToBytesAndFreesIt() throws SQLException {
         Blob blob = mock(Blob.class);
         when(blob.length()).thenReturn(2L);
         when(blob.getBytes(1, 2)).thenReturn(new byte[]{1, 2});
 
-        assertThat(normalizer.fromJdbc(blob)).isEqualTo(new byte[]{1, 2});
+        assertThat(normalizer.fromJdbc(blob, READ_LENGTH)).isEqualTo(new byte[]{1, 2});
+        verify(blob).free();
     }
 
     @Test
-    void convertsSqlXmlToString() throws SQLException {
-        SQLXML xml = mock(SQLXML.class);
-        when(xml.getString()).thenReturn("<a>1</a>");
+    void readsOnlyTheReadLengthOfAHugeBlob() throws SQLException {
+        Blob blob = mock(Blob.class);
+        when(blob.length()).thenReturn(BEYOND_INT_RANGE);
+        when(blob.getBytes(1, READ_LENGTH)).thenReturn(new byte[READ_LENGTH]);
 
-        assertThat(normalizer.fromJdbc(xml)).isEqualTo("<a>1</a>");
+        assertThat(normalizer.fromJdbc(blob, READ_LENGTH)).isEqualTo(new byte[READ_LENGTH]);
+        verify(blob).free();
+    }
+
+    @Test
+    void convertsSqlXmlToStringReadingOnlyTheReadLength() throws SQLException {
+        SQLXML xml = mock(SQLXML.class);
+        when(xml.getCharacterStream()).thenReturn(new StringReader("<a>1</a>"));
+
+        assertThat(normalizer.fromJdbc(xml, 4)).isEqualTo("<a>1");
+        verify(xml).free();
     }
 
     @Test
     void convertsSqlTemporalTypesToJavaTime() throws SQLException {
         LocalDateTime dateTime = LocalDateTime.of(2024, 1, 2, 3, 4, 5);
 
-        assertThat(normalizer.fromJdbc(Timestamp.valueOf(dateTime))).isEqualTo(dateTime);
-        assertThat(normalizer.fromJdbc(Date.valueOf(LocalDate.of(2024, 1, 2)))).isEqualTo(LocalDate.of(2024, 1, 2));
-        assertThat(normalizer.fromJdbc(Time.valueOf(LocalTime.of(3, 4, 5)))).isEqualTo(LocalTime.of(3, 4, 5));
+        assertThat(normalizer.fromJdbc(Timestamp.valueOf(dateTime), READ_LENGTH)).isEqualTo(dateTime);
+        assertThat(normalizer.fromJdbc(Date.valueOf(LocalDate.of(2024, 1, 2)), READ_LENGTH)).isEqualTo(LocalDate.of(2024, 1, 2));
+        assertThat(normalizer.fromJdbc(Time.valueOf(LocalTime.of(3, 4, 5)), READ_LENGTH)).isEqualTo(LocalTime.of(3, 4, 5));
     }
 
     @Test
     void leavesEverythingElseUntouched() throws SQLException {
-        assertThat(normalizer.fromJdbc(null)).isNull();
-        assertThat(normalizer.fromJdbc(42)).isEqualTo(42);
-        assertThat(normalizer.fromJdbc("text")).isEqualTo("text");
+        assertThat(normalizer.fromJdbc(null, READ_LENGTH)).isNull();
+        assertThat(normalizer.fromJdbc(42, READ_LENGTH)).isEqualTo(42);
+        assertThat(normalizer.fromJdbc("text", READ_LENGTH)).isEqualTo("text");
     }
 
     @Test

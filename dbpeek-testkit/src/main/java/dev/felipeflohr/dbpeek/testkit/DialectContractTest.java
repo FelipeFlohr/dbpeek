@@ -7,6 +7,7 @@ import dev.felipeflohr.dbpeek.api.Dialect;
 import dev.felipeflohr.dbpeek.api.ErrorKind;
 import dev.felipeflohr.dbpeek.api.GuardLayer;
 import dev.felipeflohr.dbpeek.api.QueryExecutionException;
+import dev.felipeflohr.dbpeek.api.QueryLimits;
 import dev.felipeflohr.dbpeek.api.QueryRejectedException;
 import dev.felipeflohr.dbpeek.api.QueryResult;
 import dev.felipeflohr.dbpeek.api.ReadOnlyConnection;
@@ -49,6 +50,7 @@ import static org.assertj.core.api.Assumptions.assumeThat;
 public abstract class DialectContractTest {
 
     private static final int SMALL_MAX_ROWS = 10;
+    private static final int LARGE_VALUE_LIMIT = 1_000;
     private static final int LOCK_PROBE_TIMEOUT_SECONDS = 5;
     private static final String INSERT_ATTEMPT = "INSERT INTO " + ContractSchema.PEOPLE + " (id, name) VALUES (99, 'x')";
 
@@ -188,6 +190,61 @@ public abstract class DialectContractTest {
             assertThat(result.rows()).hasSize(ContractSchema.PEOPLE_NAMES.size());
             assertThat(result.truncated()).isFalse();
         }
+    }
+
+    @Test
+    void valuesLongerThanTheValueLimitAreCutAndCounted() {
+        try (ReadOnlyConnection conn = open()) {
+            QueryResult result = conn.query("SELECT name FROM " + ContractSchema.PEOPLE + " ORDER BY id", valueLimit(3));
+
+            assertThat(result.rows()).extracting(row -> row.get("name")).containsExactly("Ada", "Lin", "Gra");
+            assertThat(result.truncatedValues()).isEqualTo(2);
+        }
+    }
+
+    @Test
+    void largeTextIsReadOnlyUpToTheValueLimit() {
+        Optional<String> largeText = fixture().largeTextQuery();
+        assumeThat(largeText).as("this fixture declares no large text query").isPresent();
+
+        try (ReadOnlyConnection conn = open()) {
+            QueryResult result = conn.query(largeText.get(), valueLimit(LARGE_VALUE_LIMIT));
+
+            assertThat(result.rows().get(0).get(0)).isInstanceOf(String.class).asString().hasSize(LARGE_VALUE_LIMIT);
+            assertThat(result.truncatedValues()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void largeBinaryIsReadOnlyUpToTheValueLimit() {
+        Optional<String> largeBinary = fixture().largeBinaryQuery();
+        assumeThat(largeBinary).as("this fixture declares no large binary query").isPresent();
+
+        try (ReadOnlyConnection conn = open()) {
+            QueryResult result = conn.query(largeBinary.get(), valueLimit(LARGE_VALUE_LIMIT));
+
+            assertThat(result.rows().get(0).get(0)).isInstanceOfSatisfying(byte[].class,
+                    bytes -> assertThat(bytes).hasSize(LARGE_VALUE_LIMIT)
+            );
+            assertThat(result.truncatedValues()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void connectionStaysUsableAfterLargeValuesWereCut() {
+        Optional<String> largeText = fixture().largeTextQuery();
+        assumeThat(largeText).as("this fixture declares no large text query").isPresent();
+
+        try (ReadOnlyConnection conn = open()) {
+            conn.query(largeText.get(), valueLimit(LARGE_VALUE_LIMIT));
+            QueryResult next = conn.query("SELECT name FROM " + ContractSchema.PEOPLE + " ORDER BY id");
+
+            assertThat(next.rows()).extracting(row -> row.get("name")).containsExactlyElementsOf(ContractSchema.PEOPLE_NAMES);
+        }
+    }
+
+    private static QueryLimits valueLimit(int maxValueLength) {
+        return new QueryLimits(ConnectionSpec.DEFAULT_QUERY_TIMEOUT, SMALL_MAX_ROWS, maxValueLength);
     }
 
     @Test

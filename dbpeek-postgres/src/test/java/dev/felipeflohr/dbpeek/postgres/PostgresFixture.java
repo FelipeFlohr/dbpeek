@@ -36,6 +36,16 @@ final class PostgresFixture implements DatabaseFixture {
     }
 
     @Override
+    public Optional<String> largeTextQuery() {
+        return Optional.of("SELECT repeat('x', 100000) AS v");
+    }
+
+    @Override
+    public Optional<String> largeBinaryQuery() {
+        return Optional.of("SELECT decode(repeat('ab', 5000), 'hex') AS v");
+    }
+
+    @Override
     public List<String> setupStatements() {
         return List.of("CREATE SEQUENCE " + SEQUENCE);
     }

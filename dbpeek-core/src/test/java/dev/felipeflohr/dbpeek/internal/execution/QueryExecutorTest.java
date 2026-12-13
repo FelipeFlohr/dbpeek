@@ -102,6 +102,18 @@ class QueryExecutorTest {
         assertThat(result.rows().get(0).get("id")).isEqualTo(42);
         assertThat(result.truncated()).isFalse();
         assertThat(result.elapsed()).isGreaterThanOrEqualTo(Duration.ZERO);
+        assertThat(result.truncatedValues()).isZero();
+    }
+
+    @Test
+    void reportsValuesCutToTheValueLimit() throws SQLException {
+        givenOneRow();
+        when(resultSet.getObject(1)).thenReturn("abcdef");
+
+        QueryResult result = new QueryExecutor(dialect).execute(connection, SQL, new QueryLimits(Duration.ofSeconds(2), 5, 3));
+
+        assertThat(result.rows().get(0).get("id")).isEqualTo("abc");
+        assertThat(result.truncatedValues()).isEqualTo(1);
     }
 
     @Test
@@ -284,6 +296,81 @@ class QueryExecutorTest {
         assertThatThrownBy(() -> new QueryExecutor(dialect).execute(connection, SQL, spec.limits()))
                 .isInstanceOf(QueryExecutionException.class)
                 .hasSuppressedException(rollbackFailure);
+    }
+
+    @Test
+    void keepsTheOriginalErrorWhenRollbackThrowsUnchecked() throws SQLException {
+        givenStatement();
+        when(statement.executeQuery(anyString())).thenThrow(new SQLException("no such table", "42P01", 0));
+        IllegalStateException rollbackFailure = new IllegalStateException("driver bug");
+        doThrow(rollbackFailure).when(connection).rollback();
+
+        assertThatThrownBy(() -> new QueryExecutor(dialect).execute(connection, SQL, spec.limits()))
+                .isInstanceOf(QueryExecutionException.class)
+                .hasSuppressedException(rollbackFailure);
+    }
+
+    @Test
+    void runningOutOfMemoryWhileReadingRowsIsAFailedStatement() throws SQLException {
+        givenOneRow();
+        OutOfMemoryError outOfMemory = new OutOfMemoryError("Java heap space");
+        when(resultSet.getObject(1)).thenThrow(outOfMemory);
+
+        assertThatThrownBy(() -> new QueryExecutor(dialect).execute(connection, SQL, spec.limits()))
+                .isInstanceOf(QueryExecutionException.class)
+                .hasMessageContaining("memory")
+                .hasRootCause(outOfMemory)
+                .extracting("kind").isEqualTo(ErrorKind.OTHER);
+        InOrder inOrder = inOrder(resultSet, statement, connection);
+        inOrder.verify(resultSet).close();
+        inOrder.verify(statement).close();
+        inOrder.verify(connection).rollback();
+    }
+
+    @Test
+    void otherErrorsStillCloseEverythingRollBackAndPropagate() throws SQLException {
+        givenOneRow();
+        StackOverflowError overflow = new StackOverflowError("deep");
+        when(resultSet.getObject(1)).thenThrow(overflow);
+
+        assertThatThrownBy(() -> new QueryExecutor(dialect).execute(connection, SQL, spec.limits())).isSameAs(overflow);
+        InOrder inOrder = inOrder(resultSet, statement, connection);
+        inOrder.verify(resultSet).close();
+        inOrder.verify(statement).close();
+        inOrder.verify(connection).rollback();
+    }
+
+    @Test
+    void attachesRollbackFailureToAnError() throws SQLException {
+        givenOneRow();
+        StackOverflowError overflow = new StackOverflowError("deep");
+        when(resultSet.getObject(1)).thenThrow(overflow);
+        SQLException rollbackFailure = new SQLException("rollback failed");
+        doThrow(rollbackFailure).when(connection).rollback();
+
+        assertThatThrownBy(() -> new QueryExecutor(dialect).execute(connection, SQL, spec.limits()))
+                .isSameAs(overflow)
+                .hasSuppressedException(rollbackFailure);
+    }
+
+    @Test
+    void cancelThatThrowsUncheckedDoesNotStallTheQuery() throws SQLException {
+        givenStatement();
+        CountDownLatch cancelAttempted = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            cancelAttempted.countDown();
+            throw new IllegalStateException("driver bug");
+        }).when(statement).cancel();
+        when(statement.executeQuery(SQL)).thenAnswer(invocation -> {
+            cancelAttempted.await(10, TimeUnit.SECONDS);
+            throw new SQLException("no such table", "42P01", 0);
+        });
+        long start = System.nanoTime();
+
+        assertThatThrownBy(() -> new QueryExecutor(dialect).execute(connection, SQL, new QueryLimits(Duration.ofSeconds(1), 5)))
+                .isInstanceOf(QueryExecutionException.class)
+                .extracting("kind").isEqualTo(ErrorKind.UNKNOWN_IDENTIFIER);
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(6));
     }
 
     @Test

@@ -5,5 +5,9 @@ import dev.felipeflohr.dbpeek.api.Row;
 
 import java.util.List;
 
-public record MappedRows(List<Column> columns, List<Row> rows, boolean truncated) {
-}
+public record MappedRows(
+        List<Column> columns,
+        List<Row> rows,
+        boolean truncated,
+        int truncatedValues
+) {}

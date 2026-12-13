@@ -42,6 +42,16 @@ final class OracleFixture implements DatabaseFixture {
     }
 
     @Override
+    public Optional<String> largeTextQuery() {
+        return Optional.of("SELECT rpad(to_clob('x'), 100000, 'x') AS v FROM dual");
+    }
+
+    @Override
+    public Optional<String> largeBinaryQuery() {
+        return Optional.of("SELECT to_blob(hextoraw(rpad('AB', 4000, 'AB'))) AS v FROM dual");
+    }
+
+    @Override
     public List<String> setupStatements() {
         return List.of("CREATE SEQUENCE " + SEQUENCE + " NOCACHE");
     }

@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class QueryResultTest {
 
@@ -32,5 +33,26 @@ class QueryResultTest {
         assertThat(result.rows()).isUnmodifiable();
         assertThat(result.elapsed()).isEqualTo(elapsed);
         assertThat(result.truncated()).isFalse();
+    }
+
+    @Test
+    void fourArgumentResultReportsNoTruncatedValues() {
+        QueryResult result = new QueryResult(List.of(), List.of(), Duration.ZERO, false);
+
+        assertThat(result.truncatedValues()).isZero();
+    }
+
+    @Test
+    void keepsTheTruncatedValueCount() {
+        QueryResult result = new QueryResult(List.of(), List.of(), Duration.ZERO, false, 3);
+
+        assertThat(result.truncatedValues()).isEqualTo(3);
+    }
+
+    @Test
+    void rejectsANegativeTruncatedValueCount() {
+        assertThatThrownBy(() -> new QueryResult(List.of(), List.of(), Duration.ZERO, false, -1))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("truncatedValues");
     }
 }

@@ -41,6 +41,10 @@ public final class QueryExecutor {
             throw rollbackAfter(connection, e);
         } catch (RuntimeException e) {
             throw rollbackAfter(connection, new ConnectionException("query failed while processing results: " + e.getMessage(), e));
+        } catch (OutOfMemoryError e) {
+            throw rollbackAfter(connection, classifier.outOfMemory(e));
+        } catch (Error e) {
+            throw rollbackAfter(connection, e);
         }
         rollback(connection);
         return result;
@@ -72,8 +76,14 @@ public final class QueryExecutor {
     private QueryResult read(Connection connection, Statement statement, String sql, QueryLimits limits, Instant start)
             throws SQLException {
         try (ResultSet resultSet = statement.executeQuery(sql)) {
-            MappedRows mapped = mapper.map(resultSet, connection, limits.maxRows());
-            return new QueryResult(mapped.columns(), mapped.rows(), Duration.between(start, Instant.now()), mapped.truncated());
+            MappedRows mapped = mapper.map(resultSet, connection, limits);
+            return new QueryResult(
+                    mapped.columns(),
+                    mapped.rows(),
+                    Duration.between(start, Instant.now()),
+                    mapped.truncated(),
+                    mapped.truncatedValues()
+            );
         }
     }
 
@@ -96,10 +106,10 @@ public final class QueryExecutor {
         }
     }
 
-    private static <T extends RuntimeException> T rollbackAfter(Connection connection, T failure) {
+    private static <T extends Throwable> T rollbackAfter(Connection connection, T failure) {
         try {
             connection.rollback();
-        } catch (SQLException e) {
+        } catch (SQLException | RuntimeException e) {
             failure.addSuppressed(e);
         }
         return failure;

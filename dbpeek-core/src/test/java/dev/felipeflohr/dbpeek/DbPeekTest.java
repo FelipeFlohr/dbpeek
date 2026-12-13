@@ -12,14 +12,18 @@ import java.sql.Driver;
 import java.sql.DriverPropertyInfo;
 import java.sql.SQLException;
 import java.util.Properties;
+import java.util.Set;
 import java.util.logging.Logger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class DbPeekTest {
 
@@ -177,6 +181,40 @@ class DbPeekTest {
                 .isInstanceOf(ConnectionException.class)
                 .hasMessageContaining("does not accept");
         verifyNoInteractions(driver);
+    }
+
+    @Test
+    void doesNotConnectWhenTheDialectCannotBuildItsGuards() {
+        Driver driver = mock(Driver.class);
+        IllegalStateException failure = new IllegalStateException("broken dialect");
+        Dialect broken = new Dialect() {
+            @Override
+            public String driverClassName() {
+                return "no.such.Driver";
+            }
+
+            @Override
+            public Set<String> forbiddenFunctions() {
+                throw failure;
+            }
+        };
+
+        assertThatThrownBy(() -> DbPeek.open(SPEC, broken, driver)).isSameAs(failure);
+        verifyNoInteractions(driver);
+    }
+
+    @Test
+    void closesTheConnectionWhenReadOnlyModeFailsUnchecked() throws SQLException {
+        Driver driver = mock(Driver.class);
+        Connection connection = mock(Connection.class);
+        when(driver.connect(anyString(), any(Properties.class))).thenReturn(connection);
+        doThrow(new IllegalStateException("driver bug")).when(connection).setReadOnly(true);
+
+        assertThatThrownBy(() -> DbPeek.open(SPEC, new GenericDialect("no.such.Driver"), driver))
+                .isInstanceOf(ConnectionException.class)
+                .hasMessageContaining("read-only mode")
+                .hasRootCauseMessage("driver bug");
+        verify(connection).close();
     }
 
     @Test
