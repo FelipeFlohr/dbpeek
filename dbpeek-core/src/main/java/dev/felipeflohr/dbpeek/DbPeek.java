@@ -34,9 +34,11 @@ public final class DbPeek {
 
     private static ReadOnlyConnection openWith(ConnectionSpec spec, Dialect dialect, Supplier<Driver> driver) {
         ensureAccepted(spec, dialect);
+        List<QueryGuard> guards = guardsFor(dialect);
+        QueryExecutor executor = new QueryExecutor(dialect);
         Connection connection = new DriverConnector().connect(spec, dialect, driver.get());
         applyReadOnlyMode(connection);
-        return new JdbcReadOnlyConnection(connection, guardsFor(dialect), new QueryExecutor(dialect), spec.limits());
+        return new JdbcReadOnlyConnection(connection, guards, executor, spec.limits());
     }
 
     private static void ensureAccepted(ConnectionSpec spec, Dialect dialect) {
@@ -48,7 +50,7 @@ public final class DbPeek {
     private static void applyReadOnlyMode(Connection connection) {
         try {
             new ReadOnlyModeApplier().apply(connection);
-        } catch (SQLException e) {
+        } catch (SQLException | RuntimeException e) {
             ConnectionException failure = new ConnectionException("could not put connection in read-only mode", e);
             closeAttaching(connection, failure);
             throw failure;
