@@ -19,8 +19,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 class PostgresDialectTest {
+
+    private static final String SMUGGLED_TABLE = "dbpeek_smuggled";
+    private static final String SMUGGLED_LOCK_COUNT =
+            "SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = 424243";
 
     private static AdminDatabase admin;
 
@@ -29,12 +34,14 @@ class PostgresDialectTest {
         admin = new AdminDatabase(PostgresServer.POSTGRES_LATEST.fixture());
         ContractSchema.create(admin);
         admin.execute("CREATE SEQUENCE dbpeek_seq");
+        admin.execute("CREATE TABLE " + SMUGGLED_TABLE + " (id INTEGER)");
     }
 
     @AfterAll
     static void dropSchema() {
         ContractSchema.drop(admin);
         admin.execute("DROP SEQUENCE dbpeek_seq");
+        admin.execute("DROP TABLE " + SMUGGLED_TABLE);
         admin.close();
     }
 
@@ -94,6 +101,13 @@ class PostgresDialectTest {
             "SELECT pg_try_advisory_lock_shared(1)",
             "SELECT pg_advisory_unlock_all()",
             "SELECT * FROM pg_ls_logdir()",
+            "SELECT * FROM ts_stat('SELECT to_tsvector(''x'')')",
+            "SELECT ts_rewrite('a'::tsquery, 'SELECT ''a''::tsquery, ''b''::tsquery')",
+            "SELECT * FROM pg_logical_slot_get_binary_changes('x', NULL, NULL)",
+            "SELECT pg_copy_physical_replication_slot('x', 'y')",
+            "SELECT pg_copy_logical_replication_slot('x', 'y')",
+            "SELECT pg_stat_reset_slru()",
+            "SELECT pg_stat_reset_replication_slot(NULL)",
     })
     void forbiddenFunctionsAreRejectedBeforeReachingTheDatabase(String sql) {
         try (ReadOnlyConnection conn = open()) {
@@ -112,6 +126,44 @@ class PostgresDialectTest {
         }
 
         assertThat(admin.count("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory'")).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT $a$ -- $a$ AS x; SELECT pg_try_advisory_lock(424243)",
+            "SELECT $a$ /* $a$ AS x; SELECT pg_try_advisory_lock(424243) /* */",
+            "SELECT * FROM ts_stat('SELECT to_tsvector(pg_try_advisory_lock(424243)::text)')",
+            "SELECT 1 WHERE 'a' LIKE 'a' ESCAPE substr(pg_try_advisory_lock(424243)::text, 1, 0)",
+            "SELECT 1 WHERE 'a' SIMILAR TO 'a' ESCAPE substr(pg_try_advisory_lock(424243)::text, 1, 0)",
+            "SELECT '{}'::jsonb ->> pg_try_advisory_lock(424243)::text",
+            "SELECT '{}'::jsonb -> pg_try_advisory_lock(424243)::text",
+            "SELECT * FROM XMLTABLE('/a' PASSING (SELECT ('<a>' || pg_try_advisory_lock(424243) || '</a>')::xml) COLUMNS a text)",
+            "/* /* */ SELECT 1 -- */ SELECT pg_try_advisory_lock(424243)",
+    })
+    void advisoryLockSmuggledPastTheGuardsIsRejectedAndNeverAcquired(String sql) {
+        try (ReadOnlyConnection conn = open()) {
+            Throwable thrown = catchThrowable(() -> conn.query(sql));
+
+            assertThat(admin.count(SMUGGLED_LOCK_COUNT)).isZero();
+            assertThat(thrown).isInstanceOf(QueryRejectedException.class);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT $a$ -- $a$ AS x; COMMIT; BEGIN READ WRITE; INSERT INTO dbpeek_smuggled VALUES (1); COMMIT",
+            "SELECT $a$ /* $a$ AS x; COMMIT; BEGIN READ WRITE; INSERT INTO dbpeek_smuggled VALUES (1); COMMIT /* */",
+            "/* /* */ SELECT 1 -- */ INSERT INTO dbpeek_smuggled VALUES (1)",
+    })
+    void secondStatementHiddenFromTheGuardsIsRejectedAndNeverCommits(String sql) {
+        admin.execute("DELETE FROM " + SMUGGLED_TABLE);
+
+        try (ReadOnlyConnection conn = open()) {
+            Throwable thrown = catchThrowable(() -> conn.query(sql));
+
+            assertThat(admin.count("SELECT COUNT(*) FROM " + SMUGGLED_TABLE)).isZero();
+            assertThat(thrown).isInstanceOf(QueryRejectedException.class);
+        }
     }
 
     @Test

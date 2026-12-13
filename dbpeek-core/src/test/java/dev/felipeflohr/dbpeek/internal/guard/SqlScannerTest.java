@@ -70,6 +70,10 @@ class SqlScannerTest {
             "select 'x'E'\\';select pg_terminate_backend(1)--'",
             "select e'z'e'\\';select pg_terminate_backend(1)--'",
             "e'a\\';b'",
+            "select $a$ -- $a$; delete from t",
+            "select $a$ /* $a$; delete from t /* */",
+            "select $tag$ -- $tag$ as x; select pg_terminate_backend(1)",
+            "select $_1$ -- $_1$; commit; begin read write; delete from t; commit",
     })
     void detectsStatementSeparator(String sql) {
         assertThat(scanner.scan(sql).hasStatementSeparator()).isTrue();

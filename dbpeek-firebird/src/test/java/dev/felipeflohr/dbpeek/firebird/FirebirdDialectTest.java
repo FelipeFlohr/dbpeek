@@ -19,6 +19,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 class FirebirdDialectTest {
 
@@ -147,6 +148,38 @@ class FirebirdDialectTest {
             QueryResult result = conn.query("SELECT RDB$GET_CONTEXT('USER_SESSION', 'dbpeek') AS v FROM RDB$DATABASE");
 
             assertThat(result.rows().get(0).get("v")).isNull();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT /* /* */ GEN_ID(dbpeek_gen, 1) AS x, -- */\n1 AS y FROM RDB$DATABASE",
+            "SELECT 1 FROM RDB$DATABASE WHERE 'a' LIKE 'a' ESCAPE SUBSTRING(CAST(GEN_ID(dbpeek_gen, 1) AS VARCHAR(20)) FROM 1 FOR 1)",
+    })
+    void generatorSmuggledPastTheGuardsIsRejectedAndNeverAdvances(String sql) {
+        long before = admin.count(GENERATOR_VALUE);
+
+        try (ReadOnlyConnection conn = open()) {
+            Throwable thrown = catchThrowable(() -> conn.query(sql));
+
+            assertThat(admin.count(GENERATOR_VALUE)).isEqualTo(before);
+            assertThat(thrown).isInstanceOf(QueryRejectedException.class);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT /* /* */ RDB$SET_CONTEXT('USER_SESSION', 'dbpeek', 'tampered') AS x, -- */\n1 AS y FROM RDB$DATABASE",
+            "SELECT 1 FROM RDB$DATABASE WHERE 'a' LIKE 'a' ESCAPE CAST(RDB$SET_CONTEXT('USER_SESSION', 'dbpeek', 'tampered') AS CHAR(1))",
+            "SELECT 1 FROM RDB$DATABASE WHERE 'a' SIMILAR TO 'a' ESCAPE CAST(RDB$SET_CONTEXT('USER_SESSION', 'dbpeek', 'tampered') AS CHAR(1))",
+    })
+    void sessionContextSmuggledPastTheGuardsIsRejectedAndDoesNotLeak(String sql) {
+        try (ReadOnlyConnection conn = open()) {
+            Throwable thrown = catchThrowable(() -> conn.query(sql));
+            QueryResult result = conn.query("SELECT RDB$GET_CONTEXT('USER_SESSION', 'dbpeek') AS v FROM RDB$DATABASE");
+
+            assertThat(result.rows().get(0).get("v")).isNull();
+            assertThat(thrown).isInstanceOf(QueryRejectedException.class);
         }
     }
 

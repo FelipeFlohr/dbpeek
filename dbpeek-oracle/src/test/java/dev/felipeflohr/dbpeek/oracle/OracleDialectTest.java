@@ -116,6 +116,21 @@ class OracleDialectTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT /* /* */ UTL_INADDR.GET_HOST_NAME('127.0.0.1') AS x, -- */\n1 AS y FROM DUAL",
+            "SELECT /* /* */ DBMS_LOCK.REQUEST(424242) AS x, -- */\n1 AS y FROM DUAL",
+            "SELECT id FROM dbpeek_people /* /* */ FOR UPDATE -- */",
+            "SELECT 1 FROM DUAL WHERE 'a' LIKE 'a' ESCAPE SUBSTR(UTL_INADDR.GET_HOST_NAME('127.0.0.1'), 1, 1)",
+            "SELECT * FROM XMLTABLE('/a' PASSING XMLTYPE('<a>' || UTL_INADDR.GET_HOST_NAME('127.0.0.1') || '</a>') COLUMNS a VARCHAR2(100) PATH '.')",
+            "SELECT MAX(id) KEEP (DENSE_RANK FIRST ORDER BY UTL_INADDR.GET_HOST_NAME('127.0.0.1')) FROM dbpeek_people",
+    })
+    void forbiddenCallsSmuggledPastTheParserAreRejectedBeforeReachingTheDatabase(String sql) {
+        try (ReadOnlyConnection conn = open()) {
+            assertThatThrownBy(() -> conn.query(sql)).isInstanceOf(QueryRejectedException.class);
+        }
+    }
+
     @Test
     void userDefinedFunctionsSharingASystemPackageMemberNameStayAllowed() {
         try (ReadOnlyConnection conn = open()) {
