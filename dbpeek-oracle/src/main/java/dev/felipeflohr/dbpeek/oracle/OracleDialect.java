@@ -56,7 +56,12 @@ public final class OracleDialect implements Dialect {
             "dbms_export_extension.get_domain_index_tables",
             "dbms_export_extension.get_v2_domain_index_tables",
             "dbms_export_extension.get_domain_index_metadata",
-            "dbms_xslprocessor.read2clob",
+            "dbms_xslprocessor.read2clob", "bfilename",
+            "dbms_xdb.createresource", "dbms_xdb.createfolder",
+            "dbms_xdb_repos.createresource", "dbms_xdb_repos.createfolder",
+            "dbms_cloud.send_request", "dbms_cloud.get_object",
+            "apex_web_service.make_rest_request", "apex_web_service.make_rest_request_b",
+            "apex_web_service.make_request",
             "drithsx.sn"
     );
 

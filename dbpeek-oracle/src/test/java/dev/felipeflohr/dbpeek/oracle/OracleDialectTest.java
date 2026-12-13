@@ -107,12 +107,33 @@ class OracleDialectTest {
             "SELECT DBURITYPE.CREATEURI('/DBPEEK_PEOPLE/ROW/NAME').GETCLOB() FROM DUAL",
             "SELECT URIFACTORY.GETURI('http://127.0.0.1:1/').GETCLOB() FROM DUAL",
             "SELECT id FROM dbpeek_people WHERE UTL_INADDR.GET_HOST_NAME('127.0.0.1') IS NOT NULL",
+            "SELECT UTL_INADDR.GET_HOST_NAME FROM DUAL",
+            "SELECT DBMS_SQL.OPEN_CURSOR FROM DUAL",
+            "SELECT TO_CLOB(BFILENAME('DATA_PUMP_DIR', 'x.log')) FROM DUAL",
+            "SELECT APEX_WEB_SERVICE.MAKE_REST_REQUEST('http://127.0.0.1:1/', 'GET') FROM DUAL",
+            "SELECT DBMS_CLOUD.SEND_REQUEST('c', 'http://127.0.0.1:1/', 'GET') FROM DUAL",
     })
     void forbiddenFunctionsAreRejectedBeforeReachingTheDatabase(String sql) {
         try (ReadOnlyConnection conn = open()) {
             assertThatThrownBy(() -> conn.query(sql))
                     .isInstanceOf(QueryRejectedException.class)
                     .hasMessageContaining("function");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT /* /* */ UTL_INADDR.GET_HOST_NAME('127.0.0.1') AS x, -- */\n1 AS y FROM DUAL",
+            "SELECT /* /* */ DBMS_LOCK.REQUEST(424242) AS x, -- */\n1 AS y FROM DUAL",
+            "SELECT id FROM dbpeek_people /* /* */ FOR UPDATE -- */",
+            "SELECT 1 FROM DUAL WHERE 'a' LIKE 'a' ESCAPE SUBSTR(UTL_INADDR.GET_HOST_NAME('127.0.0.1'), 1, 1)",
+            "SELECT * FROM XMLTABLE('/a' PASSING XMLTYPE('<a>' || UTL_INADDR.GET_HOST_NAME('127.0.0.1') || '</a>') COLUMNS a VARCHAR2(100) PATH '.')",
+            "SELECT MAX(id) KEEP (DENSE_RANK FIRST ORDER BY UTL_INADDR.GET_HOST_NAME('127.0.0.1')) FROM dbpeek_people",
+            "SELECT 2 //* x */ LENGTH(UTL_INADDR.GET_HOST_NAME('127.0.0.1')) AS x FROM DUAL",
+    })
+    void forbiddenCallsSmuggledPastTheParserAreRejectedBeforeReachingTheDatabase(String sql) {
+        try (ReadOnlyConnection conn = open()) {
+            assertThatThrownBy(() -> conn.query(sql)).isInstanceOf(QueryRejectedException.class);
         }
     }
 

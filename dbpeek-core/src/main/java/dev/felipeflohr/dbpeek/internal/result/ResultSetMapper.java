@@ -41,7 +41,7 @@ public final class ResultSetMapper {
     private Row readRow(ResultSet resultSet, List<Column> columns, Connection connection) throws SQLException {
         List<@Nullable Object> values = new ArrayList<>(columns.size());
         for (int i = 0; i < columns.size(); i++) {
-            values.add(normalize(resultSet.getObject(i + 1), columns.get(i), connection));
+            values.add(normalize(dialect.readValue(resultSet, i + 1, columns.get(i)), columns.get(i), connection));
         }
         return new Row(columns, values);
     }

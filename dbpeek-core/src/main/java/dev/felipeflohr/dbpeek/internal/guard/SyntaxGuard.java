@@ -7,6 +7,7 @@ import net.sf.jsqlparser.parser.CCJSqlParserUtil;
 import net.sf.jsqlparser.statement.ExplainStatement;
 import net.sf.jsqlparser.statement.ShowStatement;
 import net.sf.jsqlparser.statement.Statement;
+import net.sf.jsqlparser.statement.Statements;
 import net.sf.jsqlparser.statement.select.Select;
 
 import java.util.List;
@@ -16,6 +17,7 @@ import java.util.stream.Collectors;
 
 public final class SyntaxGuard implements QueryGuard {
 
+    private final SqlScanner scanner = new SqlScanner();
     private final Set<String> forbiddenFunctions;
 
     public SyntaxGuard(Set<String> forbiddenFunctions) {
@@ -36,9 +38,24 @@ public final class SyntaxGuard implements QueryGuard {
         }
     }
 
-    private static Statement parse(String sql) {
+    private Statement parse(String sql) {
+        LexicalScan scan = scanner.scan(sql);
+        scan.ambiguities().stream().sorted().findFirst().ifPresent(ambiguity -> {
+            throw reject(ambiguity.reason());
+        });
+        if (scan.hasUnterminatedLiteral()) {
+            throw reject("could not parse statement: unterminated string or quoted identifier");
+        }
+        Statements statements = parseStatements(scan.canonicalSql());
+        if (statements.size() != 1) {
+            throw reject("exactly one statement is allowed; found " + statements.size());
+        }
+        return statements.get(0);
+    }
+
+    private static Statements parseStatements(String sql) {
         try {
-            return CCJSqlParserUtil.parse(sql);
+            return CCJSqlParserUtil.parseStatements(sql);
         } catch (JSQLParserException e) {
             throw reject("could not parse statement: " + firstLine(e));
         }

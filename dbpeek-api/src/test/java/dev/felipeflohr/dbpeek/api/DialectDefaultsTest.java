@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Map;
 
@@ -61,6 +62,20 @@ class DialectDefaultsTest {
         assertThat(dialect.normalizeValue(value, column, connection)).isSameAs(value);
 
         assertThat(dialect.normalizeValue(null, column, connection)).isNull();
+    }
+
+    @Test
+    void readValueReadsThePlainColumnObjectByDefault() throws SQLException {
+        Dialect dialect = () -> "test.driver";
+        Column column = new Column("test_col", "VARCHAR", 0);
+        Object value = new Object();
+        ResultSet resultSet = (ResultSet) Proxy.newProxyInstance(
+                ResultSet.class.getClassLoader(),
+                new Class<?>[] {ResultSet.class},
+                (proxy, method, args) -> method.getName().equals("getObject") && args.length == 1 && args[0].equals(3) ? value : null
+        );
+
+        assertThat(dialect.readValue(resultSet, 3, column)).isSameAs(value);
     }
 
     @Test

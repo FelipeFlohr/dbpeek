@@ -68,11 +68,29 @@ class LexicalGuardTest {
             "select 'x'e'\\';select pg_terminate_backend(1)--'",
             "select 'x'E'\\';select pg_terminate_backend(1)--'",
             "select e'z'e'\\';select pg_terminate_backend(1)--'",
+            "select $a$ -- $a$; delete from t",
+            "select $a$ /* $a$; delete from t /* */",
+            "select $tag$ -- $tag$ as x; select pg_terminate_backend(1)",
+            "select $_1$ -- $_1$; commit; begin read write; delete from t; commit",
     })
     void rejectsAnyStatementSeparator(String sql) {
         assertThatThrownBy(() -> guard.check(sql))
                 .isInstanceOf(QueryRejectedException.class)
                 .hasMessageContaining("';'")
+                .extracting("layer").isEqualTo(GuardLayer.LEXICAL);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT /* /* */ utl_http.request('http://x') x, -- */\n1 AS y FROM dual",
+            "SELECT /* /* */ GEN_ID(g, 1) x, -- */\n1 AS y FROM RDB$DATABASE",
+            "SELECT /* /* */ RDB$SET_CONTEXT('USER_SESSION', 'k', 'v') x, -- */\n1 AS y FROM RDB$DATABASE",
+            "SELECT 1 FROM t /* /* */ FOR UPDATE -- */",
+            "/* /* */ SELECT 1 -- */ DELETE FROM t",
+    })
+    void rejectsBlockCommentsOpenedInsideBlockCommentsBecauseDatabasesDisagreeOnWhereTheyEnd(String sql) {
+        assertThatThrownBy(() -> guard.check(sql))
+                .isInstanceOf(QueryRejectedException.class)
                 .extracting("layer").isEqualTo(GuardLayer.LEXICAL);
     }
 
