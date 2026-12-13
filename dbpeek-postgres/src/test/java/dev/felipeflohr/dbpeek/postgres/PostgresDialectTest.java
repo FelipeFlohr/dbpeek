@@ -108,6 +108,34 @@ class PostgresDialectTest {
             "SELECT pg_copy_logical_replication_slot('x', 'y')",
             "SELECT pg_stat_reset_slru()",
             "SELECT pg_stat_reset_replication_slot(NULL)",
+            "SELECT * FROM crosstab('SELECT 1, 2, 3') AS t(a int, b int)",
+            "SELECT * FROM connectby('t', 'id', 'parent', '1', 0) AS t(id text, parent text, level int)",
+            "SELECT pg_stat_reset_single_function_counters(1)",
+            "SELECT pg_stat_reset_subscription_stats(NULL)",
+            "SELECT pg_stat_reset_backend_stats(1)",
+            "SELECT pg_restore_relation_stats('relation', 't'::regclass, 'relpages', 1)",
+            "SELECT pg_clear_attribute_stats('public', 't', 'a', false)",
+            "SELECT pg_backup_stop()",
+            "SELECT pg_wal_replay_resume()",
+            "SELECT pg_log_standby_snapshot()",
+            "SELECT pg_advisory_unlock(1)",
+            "SELECT pg_current_xact_id()",
+            "SELECT txid_current()",
+            "SELECT pg_notify('c', 'x')",
+            "SELECT pg_sync_replication_slots()",
+            "SELECT pg_replication_origin_create('x')",
+            "SELECT pg_replication_origin_session_setup('x')",
+            "SELECT pg_import_system_collations('pg_catalog')",
+            "SELECT schema_to_xml('public', false, true, '')",
+            "SELECT database_to_xml(false, true, '')",
+            "SELECT * FROM pg_ls_replslotdir('x')",
+            "SELECT lo_open(1, 131072)",
+            "SELECT lowrite(0, '\\x00'::bytea)",
+            "SELECT pg_truncate_visibility_map('t')",
+            "SELECT heap_force_kill('t', ARRAY['(0,1)']::tid[])",
+            "SELECT pg_buffercache_evict(1)",
+            "SELECT postgres_fdw_disconnect_all()",
+            "SELECT dblink_disconnect()",
     })
     void forbiddenFunctionsAreRejectedBeforeReachingTheDatabase(String sql) {
         try (ReadOnlyConnection conn = open()) {
@@ -123,9 +151,9 @@ class PostgresDialectTest {
             assertThatThrownBy(() -> conn.query("SELECT pg_advisory_lock(424242)"))
                     .isInstanceOf(QueryRejectedException.class)
                     .hasMessageContaining("function");
-        }
 
-        assertThat(admin.count("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory'")).isZero();
+            assertThat(admin.count("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = 424242")).isZero();
+        }
     }
 
     @ParameterizedTest
@@ -139,6 +167,9 @@ class PostgresDialectTest {
             "SELECT '{}'::jsonb -> pg_try_advisory_lock(424243)::text",
             "SELECT * FROM XMLTABLE('/a' PASSING (SELECT ('<a>' || pg_try_advisory_lock(424243) || '</a>')::xml) COLUMNS a text)",
             "/* /* */ SELECT 1 -- */ SELECT pg_try_advisory_lock(424243)",
+            "SELECT 2 //* x */ pg_try_advisory_lock(424243)::int",
+            "SELECT $a$ -- $a$, pg_try_advisory_lock(424243)",
+            "SELECT a[pg_try_advisory_lock(424243)::int] FROM (SELECT ARRAY[1] AS a) s",
     })
     void advisoryLockSmuggledPastTheGuardsIsRejectedAndNeverAcquired(String sql) {
         try (ReadOnlyConnection conn = open()) {
