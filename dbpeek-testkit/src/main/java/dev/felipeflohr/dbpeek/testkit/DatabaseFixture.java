@@ -31,6 +31,14 @@ public interface DatabaseFixture {
         return List.of();
     }
 
+    default Optional<String> largeTextQuery() {
+        return Optional.empty();
+    }
+
+    default Optional<String> largeBinaryQuery() {
+        return Optional.empty();
+    }
+
     default Duration settleAfterSchemaCreation() {
         return Duration.ZERO;
     }
