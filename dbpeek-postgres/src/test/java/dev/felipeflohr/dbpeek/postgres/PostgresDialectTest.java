@@ -17,6 +17,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.time.OffsetDateTime;
+import java.util.TimeZone;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -177,6 +180,20 @@ class PostgresDialectTest {
 
             assertThat(admin.count(SMUGGLED_LOCK_COUNT)).isZero();
             assertThat(thrown).isInstanceOf(QueryRejectedException.class);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2024-11-03T05:30:00Z", "2024-11-03T06:30:00Z"})
+    void timestampWithTimeZoneKeepsTheInstantInsideTheDaylightSavingFallBackHour(String instant) {
+        TimeZone original = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+        try (ReadOnlyConnection conn = open()) {
+            QueryResult result = conn.query("SELECT CAST('" + instant + "' AS timestamptz) AS v");
+
+            assertThat(result.rows().get(0).get("v")).isEqualTo(OffsetDateTime.parse(instant));
+        } finally {
+            TimeZone.setDefault(original);
         }
     }
 

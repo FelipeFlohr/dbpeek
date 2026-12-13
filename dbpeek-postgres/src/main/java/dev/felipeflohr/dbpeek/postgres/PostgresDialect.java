@@ -9,10 +9,10 @@ import org.jspecify.annotations.Nullable;
 import org.postgresql.util.PGobject;
 
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Objects;
@@ -126,12 +126,20 @@ public final class PostgresDialect implements Dialect {
     }
 
     @Override
+    public @Nullable Object readValue(ResultSet resultSet, int columnIndex, Column column) throws SQLException {
+        if (TIMESTAMP_WITH_TIME_ZONE.equals(column.typeName())) {
+            return resultSet.getObject(columnIndex, OffsetDateTime.class);
+        }
+        return resultSet.getObject(columnIndex);
+    }
+
+    @Override
     public @Nullable Object normalizeValue(@Nullable Object value, Column column, Connection connection) {
         if (value instanceof PGobject pgObject) {
             return pgObject.getValue();
         }
-        if (value instanceof LocalDateTime localDateTime && TIMESTAMP_WITH_TIME_ZONE.equals(column.typeName())) {
-            return localDateTime.atZone(ZoneId.systemDefault()).toOffsetDateTime().withOffsetSameInstant(ZoneOffset.UTC);
+        if (value instanceof OffsetDateTime offsetDateTime) {
+            return offsetDateTime.withOffsetSameInstant(ZoneOffset.UTC);
         }
         return value;
     }
