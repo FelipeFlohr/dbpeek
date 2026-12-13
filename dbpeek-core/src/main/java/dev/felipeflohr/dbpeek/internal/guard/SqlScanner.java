@@ -1,60 +1,138 @@
 package dev.felipeflohr.dbpeek.internal.guard;
 
+import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 final class SqlScanner {
 
     LexicalScan scan(String sql) {
-        Cursor cursor = new Cursor(sql);
-        Optional<String> firstKeyword = Optional.empty();
-        boolean separatorFound = false;
-        boolean codeSeen = false;
-        boolean unterminatedLiteral = false;
+        return new Pass(sql).run();
+    }
 
-        while (cursor.hasMore()) {
+    private static final class Pass {
+        private final Cursor cursor;
+        private final StringBuilder canonical = new StringBuilder();
+        private final Set<LexicalAmbiguity> ambiguities = EnumSet.noneOf(LexicalAmbiguity.class);
+        private Optional<String> firstKeyword = Optional.empty();
+        private boolean separatorFound;
+        private boolean codeSeen;
+        private boolean unterminatedLiteral;
+
+        Pass(String sql) {
+            this.cursor = new Cursor(sql);
+        }
+
+        LexicalScan run() {
+            while (cursor.hasMore()) {
+                step();
+            }
+            return new LexicalScan(firstKeyword, separatorFound, codeSeen, unterminatedLiteral,
+                    Set.copyOf(ambiguities), canonical.toString());
+        }
+
+        private void step() {
             if (cursor.at("--")) {
                 cursor.skipLineComment();
+                canonical.append(' ');
             } else if (cursor.at("/*")) {
-                cursor.skipBlockComment();
-            } else if (cursor.atQuote()) {
-                if (!cursor.skipQuoted()) {
-                    unterminatedLiteral = true;
-                }
-                codeSeen = true;
+                skipBlockComment();
+            } else if (cursor.at("//")) {
+                ambiguities.add(LexicalAmbiguity.DOUBLE_SLASH);
+                copyCode(2);
+            } else if (cursor.at("'")) {
+                readStringLiteral();
+            } else if (cursor.atQuotedIdentifier()) {
+                readQuotedIdentifier();
             } else if (cursor.at("$")) {
-                Optional<String> tag = cursor.tryReadDollarTag();
-                if (tag.isPresent()) {
-                    if (!cursor.skipDollarQuoted(tag.get())) {
-                        unterminatedLiteral = true;
-                    }
-                    codeSeen = true;
-                } else {
-                    codeSeen = true;
-                    cursor.advance(1);
-                }
+                readDollar();
             } else if (cursor.at(";")) {
                 separatorFound = true;
+                canonical.append(';');
                 cursor.advance(1);
             } else if (cursor.atWhitespace() || (!codeSeen && cursor.at("("))) {
+                canonical.append(cursor.current());
                 cursor.advance(1);
             } else {
-                Optional<String> closingSequence = cursor.tryReadAlternativeQuoteClose();
-                if (closingSequence.isPresent()) {
-                    if (!cursor.skipAlternativeQuoted(closingSequence.get())) {
-                        unterminatedLiteral = true;
-                    }
-                    codeSeen = true;
-                } else if (!codeSeen && cursor.atLetter()) {
-                    firstKeyword = Optional.of(cursor.readWord());
-                    codeSeen = true;
-                } else {
-                    codeSeen = true;
-                    cursor.advance(1);
-                }
+                readCode();
             }
         }
-        return new LexicalScan(firstKeyword, separatorFound, codeSeen, unterminatedLiteral);
+
+        private void skipBlockComment() {
+            if (cursor.skipBlockComment()) {
+                ambiguities.add(LexicalAmbiguity.NESTED_BLOCK_COMMENT);
+            }
+            canonical.append(' ');
+        }
+
+        private void readStringLiteral() {
+            int start = cursor.position();
+            boolean closed = cursor.skipQuoted();
+            appendLiteral(cursor.text(start + 1, closed ? cursor.position() - 1 : cursor.position()), closed);
+        }
+
+        private void readQuotedIdentifier() {
+            int start = cursor.position();
+            if (!cursor.skipQuoted()) {
+                unterminatedLiteral = true;
+            }
+            canonical.append(cursor.text(start, cursor.position()));
+            codeSeen = true;
+        }
+
+        private void readDollar() {
+            int tagLength = cursor.dollarTagLength();
+            if (tagLength == 0) {
+                copyCode(1);
+                return;
+            }
+            if (cursor.precededByIdentifierCharacter()) {
+                ambiguities.add(LexicalAmbiguity.DOLLAR_QUOTE_AFTER_WORD);
+                copyCode(1);
+                return;
+            }
+            String tag = cursor.text(cursor.position(), cursor.position() + tagLength);
+            cursor.advance(tagLength);
+            int bodyStart = cursor.position();
+            boolean closed = cursor.skipPast(tag);
+            appendLiteral(cursor.text(bodyStart, closed ? cursor.position() - tag.length() : cursor.position()), closed);
+        }
+
+        private void readCode() {
+            Optional<String> closingSequence = cursor.tryReadAlternativeQuoteClose();
+            if (closingSequence.isPresent()) {
+                cursor.advance(3);
+                int bodyStart = cursor.position();
+                boolean closed = cursor.skipPast(closingSequence.get());
+                int bodyEnd = closed ? cursor.position() - closingSequence.get().length() : cursor.position();
+                appendLiteral(cursor.text(bodyStart, bodyEnd), closed);
+            } else if (!codeSeen && cursor.atLetter()) {
+                int start = cursor.position();
+                firstKeyword = Optional.of(cursor.readWord());
+                canonical.append(cursor.text(start, cursor.position()));
+                codeSeen = true;
+            } else {
+                copyCode(1);
+            }
+        }
+
+        private void appendLiteral(String body, boolean closed) {
+            canonical.append('\'').append(body.replace("'", "''"));
+            if (closed) {
+                canonical.append('\'');
+            } else {
+                unterminatedLiteral = true;
+            }
+            codeSeen = true;
+        }
+
+        private void copyCode(int length) {
+            int start = cursor.position();
+            cursor.advance(length);
+            canonical.append(cursor.text(start, cursor.position()));
+            codeSeen = true;
+        }
     }
 
     private static final class Cursor {
@@ -69,13 +147,25 @@ final class SqlScanner {
             return position < text.length();
         }
 
+        int position() {
+            return position;
+        }
+
+        char current() {
+            return text.charAt(position);
+        }
+
+        String text(int start, int end) {
+            return text.substring(start, end);
+        }
+
         boolean at(String token) {
             return text.startsWith(token, position);
         }
 
-        boolean atQuote() {
+        boolean atQuotedIdentifier() {
             char c = text.charAt(position);
-            return c == '\'' || c == '"' || c == '`';
+            return c == '"' || c == '`';
         }
 
         boolean atWhitespace() {
@@ -97,9 +187,13 @@ final class SqlScanner {
             position = end < 0 ? text.length() : end + 1;
         }
 
-        void skipBlockComment() {
-            int end = text.indexOf("*/", position + 2);
+        boolean skipBlockComment() {
+            int bodyStart = position + 2;
+            int end = text.indexOf("*/", bodyStart);
+            int bodyEnd = end < 0 ? text.length() : end;
+            int nestedOpening = text.indexOf("/*", bodyStart);
             position = end < 0 ? text.length() : end + 2;
+            return nestedOpening >= 0 && nestedOpening < bodyEnd;
         }
 
         boolean skipQuoted() {
@@ -145,14 +239,44 @@ final class SqlScanner {
             return ",()[].;:+-*/%^<>=~!@#&|`?".indexOf(c) != -1;
         }
 
-        Optional<String> tryReadDollarTag() {
-            if (position > 0 && Character.isJavaIdentifierPart(text.charAt(position - 1))) {
-                return Optional.empty();
+        int dollarTagLength() {
+            int index = position + 1;
+            if (index < text.length() && isDollarTagStart(text.charAt(index))) {
+                index++;
+                while (index < text.length() && isDollarTagPart(text.charAt(index))) {
+                    index++;
+                }
             }
-            if (position + 1 < text.length() && text.charAt(position + 1) == '$') {
-                return Optional.of("$$");
+            if (index < text.length() && text.charAt(index) == '$') {
+                return index + 1 - position;
             }
-            return Optional.empty();
+            return 0;
+        }
+
+        boolean precededByIdentifierCharacter() {
+            if (position == 0) {
+                return false;
+            }
+            char previous = text.charAt(position - 1);
+            return isDollarTagPart(previous) || previous == '$';
+        }
+
+        private static boolean isDollarTagStart(char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c > 127;
+        }
+
+        private static boolean isDollarTagPart(char c) {
+            return isDollarTagStart(c) || (c >= '0' && c <= '9');
+        }
+
+        boolean skipPast(String closingSequence) {
+            int close = text.indexOf(closingSequence, position);
+            if (close < 0) {
+                position = text.length();
+                return false;
+            }
+            position = close + closingSequence.length();
+            return true;
         }
 
         Optional<String> tryReadAlternativeQuoteClose() {
@@ -177,28 +301,6 @@ final class SqlScanner {
                 case '(' -> ")";
                 default -> String.valueOf(opener);
             };
-        }
-
-        boolean skipAlternativeQuoted(String closingSequence) {
-            position += 3;
-            int close = text.indexOf(closingSequence, position);
-            if (close < 0) {
-                position = text.length();
-                return false;
-            }
-            position = close + closingSequence.length();
-            return true;
-        }
-
-        boolean skipDollarQuoted(String tag) {
-            position += tag.length();
-            int close = text.indexOf(tag, position);
-            if (close < 0) {
-                position = text.length();
-                return false;
-            }
-            position = close + tag.length();
-            return true;
         }
 
         String readWord() {

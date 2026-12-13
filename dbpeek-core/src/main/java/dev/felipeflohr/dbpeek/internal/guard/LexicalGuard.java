@@ -20,6 +20,9 @@ public final class LexicalGuard implements QueryGuard {
         if (scan.hasStatementSeparator()) {
             throw reject("only one statement per query is allowed; found ';' outside literals and comments");
         }
+        scan.ambiguities().stream().sorted().findFirst().ifPresent(ambiguity -> {
+            throw reject(ambiguity.reason());
+        });
         if (!scan.hasCode()) {
             throw reject("statement is empty");
         }
