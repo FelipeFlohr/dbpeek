@@ -155,6 +155,7 @@ class FirebirdDialectTest {
     @ValueSource(strings = {
             "SELECT /* /* */ GEN_ID(dbpeek_gen, 1) AS x, -- */\n1 AS y FROM RDB$DATABASE",
             "SELECT 1 FROM RDB$DATABASE WHERE 'a' LIKE 'a' ESCAPE SUBSTRING(CAST(GEN_ID(dbpeek_gen, 1) AS VARCHAR(20)) FROM 1 FOR 1)",
+            "SELECT 2 //* x */ GEN_ID(dbpeek_gen, 1) AS x FROM RDB$DATABASE",
     })
     void generatorSmuggledPastTheGuardsIsRejectedAndNeverAdvances(String sql) {
         long before = admin.count(GENERATOR_VALUE);
@@ -170,6 +171,7 @@ class FirebirdDialectTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "SELECT /* /* */ RDB$SET_CONTEXT('USER_SESSION', 'dbpeek', 'tampered') AS x, -- */\n1 AS y FROM RDB$DATABASE",
+            "SELECT 2 //* x */ RDB$SET_CONTEXT('USER_SESSION', 'dbpeek', 'tampered') AS x FROM RDB$DATABASE",
             "SELECT 1 FROM RDB$DATABASE WHERE 'a' LIKE 'a' ESCAPE CAST(RDB$SET_CONTEXT('USER_SESSION', 'dbpeek', 'tampered') AS CHAR(1))",
             "SELECT 1 FROM RDB$DATABASE WHERE 'a' SIMILAR TO 'a' ESCAPE CAST(RDB$SET_CONTEXT('USER_SESSION', 'dbpeek', 'tampered') AS CHAR(1))",
     })
