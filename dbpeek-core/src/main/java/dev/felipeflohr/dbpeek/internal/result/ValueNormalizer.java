@@ -23,15 +23,15 @@ final class ValueNormalizer {
             byte[].class
     );
 
-    @Nullable Object fromJdbc(@Nullable Object value) throws SQLException {
+    @Nullable Object fromJdbc(@Nullable Object value, int readLength) throws SQLException {
         if (value instanceof Clob clob) {
-            return clob.getSubString(1, Math.toIntExact(clob.length()));
+            return BoundedReads.clob(clob, readLength);
         }
         if (value instanceof Blob blob) {
-            return blob.getBytes(1, Math.toIntExact(blob.length()));
+            return BoundedReads.blob(blob, readLength);
         }
         if (value instanceof SQLXML xml) {
-            return xml.getString();
+            return BoundedReads.xml(xml, readLength);
         }
         if (value instanceof Timestamp timestamp) {
             return timestamp.toLocalDateTime();

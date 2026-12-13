@@ -102,6 +102,18 @@ class QueryExecutorTest {
         assertThat(result.rows().get(0).get("id")).isEqualTo(42);
         assertThat(result.truncated()).isFalse();
         assertThat(result.elapsed()).isGreaterThanOrEqualTo(Duration.ZERO);
+        assertThat(result.truncatedValues()).isZero();
+    }
+
+    @Test
+    void reportsValuesCutToTheValueLimit() throws SQLException {
+        givenOneRow();
+        when(resultSet.getObject(1)).thenReturn("abcdef");
+
+        QueryResult result = new QueryExecutor(dialect).execute(connection, SQL, new QueryLimits(Duration.ofSeconds(2), 5, 3));
+
+        assertThat(result.rows().get(0).get("id")).isEqualTo("abc");
+        assertThat(result.truncatedValues()).isEqualTo(1);
     }
 
     @Test
