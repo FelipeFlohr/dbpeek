@@ -23,7 +23,7 @@
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
-        <revision>0.1.0-SNAPSHOT</revision>
+        <revision>1.0.0-SNAPSHOT</revision>
 
         <lombok.version>1.18.48</lombok.version>
         <jspecify.version>1.0.1</jspecify.version>

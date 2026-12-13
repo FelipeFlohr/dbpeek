@@ -214,15 +214,14 @@ Reports land in `<module>/target/site/jacoco/index.html`.
 
 ## Releasing
 
-Versions follow [SemVer](https://semver.org). While the API is still being validated the project stays on
-`0.x`, where a minor release may break compatibility.
+Versions follow [SemVer](https://semver.org): a release that breaks the public API raises the major version.
 
 A release is cut by tagging a commit on `master`:
 
 ```bash
 git switch master && git pull
-git tag v0.1.0
-git push origin v0.1.0
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
 The `Release` workflow checks that the tag is `vX.Y.Z` or `vX.Y.Z-suffix` and that the commit is on
@@ -233,7 +232,7 @@ it as a pre-release. `master` itself keeps a `-SNAPSHOT` `<revision>` and never 
 If the release fails after the tag was pushed (the tag was rejected, or publishing stopped part-way and some
 modules are already published), do not just re-run the job: GitHub Packages may refuse a version number again
 once it has existed, even after its package versions were deleted. The safe recovery is to release the next
-version number instead (for example `v0.1.0-rc.2`, or the next patch version) from the fixed commit, and to
+version number instead (for example `v1.0.1`, or the next patch version) from the fixed commit, and to
 delete the partial package versions under the repository's *Packages* so nobody consumes them.
 
 To reuse the same tag name anyway (best effort, and GitHub Packages may still refuse it): set the
