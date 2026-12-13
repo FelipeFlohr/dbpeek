@@ -10,15 +10,12 @@ import dev.felipeflohr.dbpeek.api.ReadOnlyConnection;
 import dev.felipeflohr.dbpeek.api.Row;
 import dev.felipeflohr.dbpeek.testkit.AdminDatabase;
 import dev.felipeflohr.dbpeek.testkit.ContractSchema;
+import dev.felipeflohr.dbpeek.testkit.DatabaseFixture;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.oracle.OracleContainer;
-import org.testcontainers.utility.DockerImageName;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -28,27 +25,24 @@ import java.time.ZoneOffset;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@Testcontainers
 class OracleDialectTest {
-
-    @Container
-    static final OracleContainer ORACLE = new OracleContainer(DockerImageName.parse("gvenzl/oracle-free").withTag("latest-faststart"));
 
     private static AdminDatabase admin;
 
     @BeforeAll
     static void createSchema() {
-        admin = new AdminDatabase(new OracleFixture(ORACLE));
+        admin = new AdminDatabase(OracleServer.ORACLE_LATEST.fixture());
         ContractSchema.create(admin);
     }
 
     @AfterAll
     static void dropSchema() {
         ContractSchema.drop(admin);
+        admin.close();
     }
 
     private static ReadOnlyConnection open() {
-        OracleFixture fixture = new OracleFixture(ORACLE);
+        DatabaseFixture fixture = OracleServer.ORACLE_LATEST.fixture();
         ConnectionSpec spec = ConnectionSpec.builder()
                 .url(fixture.jdbcUrl()).username(fixture.username()).password(fixture.password()).build();
         return DbPeek.open(spec, OracleDialect.INSTANCE);

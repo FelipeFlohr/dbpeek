@@ -10,6 +10,8 @@ import java.util.Optional;
 @RequiredArgsConstructor
 final class FirebirdFixture implements DatabaseFixture {
 
+    static final String GENERATOR = "dbpeek_contract_gen";
+
     private final FirebirdContainer<?> container;
 
     @Override
@@ -29,17 +31,16 @@ final class FirebirdFixture implements DatabaseFixture {
 
     @Override
     public List<String> setupStatements() {
-        return List.of("CREATE FUNCTION dbpeek_slow RETURNS INTEGER AS "
-                + "DECLARE i BIGINT = 0; "
-                + "BEGIN "
-                + "  WHILE (i < 300000000) DO i = i + 1; "
-                + "  RETURN 1; "
-                + "END"
-        );
+        return List.of("CREATE SEQUENCE " + GENERATOR);
+    }
+
+    @Override
+    public List<String> teardownStatements() {
+        return List.of("DROP SEQUENCE " + GENERATOR);
     }
 
     @Override
     public Optional<String> slowQuery() {
-        return Optional.of("SELECT dbpeek_slow() FROM RDB$DATABASE");
+        return Optional.of("SELECT COUNT(*) FROM RDB$FIELDS a, RDB$FIELDS b, RDB$FIELDS c, RDB$FIELDS d");
     }
 }

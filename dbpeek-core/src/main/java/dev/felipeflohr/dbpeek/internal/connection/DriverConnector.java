@@ -11,12 +11,14 @@ import java.util.Properties;
 
 public final class DriverConnector {
 
-    public Connection connect(ConnectionSpec spec, Dialect dialect) {
-        Driver driver = instantiate(dialect.driverClassName());
+    private static final String USER = "user";
+    private static final String PASSWORD = "password";
+
+    public Connection connect(ConnectionSpec spec, Dialect dialect, Driver driver) {
         try {
-            Connection connection = driver.connect(spec.url(), credentials(spec));
+            Connection connection = driver.connect(spec.url(), connectionProperties(spec, dialect));
             if (connection == null) {
-                throw new ConnectionException("driver " + dialect.driverClassName() + " does not accept URL " + spec.url());
+                throw new ConnectionException("driver " + driver.getClass().getName() + " does not accept URL " + spec.url());
             }
             return connection;
         } catch (SQLException e) {
@@ -24,18 +26,12 @@ public final class DriverConnector {
         }
     }
 
-    private static Properties credentials(ConnectionSpec spec) {
+    public static Properties connectionProperties(ConnectionSpec spec, Dialect dialect) {
         Properties properties = new Properties();
-        properties.setProperty("user", spec.username());
-        properties.setProperty("password", spec.password());
+        properties.putAll(spec.properties());
+        properties.putAll(dialect.connectionProperties(spec.properties()));
+        properties.setProperty(USER, spec.username());
+        properties.setProperty(PASSWORD, spec.password());
         return properties;
-    }
-
-    private static Driver instantiate(String className) {
-        try {
-            return Class.forName(className).asSubclass(Driver.class).getDeclaredConstructor().newInstance();
-        } catch (ReflectiveOperationException | ClassCastException e) {
-            throw new ConnectionException("JDBC driver class not found or not instantiable: " + className, e);
-        }
     }
 }

@@ -9,18 +9,9 @@ import java.sql.SQLException;
 import java.util.Objects;
 import java.util.Set;
 
-/**
- * Firebird dialect for the Jaybird driver. Jaybird maps {@code setReadOnly(true)} to a read-only
- * transaction parameter block that applies to every transaction, so no per-transaction statement is
- * needed. Forbids the {@code RDB$PROFILER} and {@code RDB$BLOB_UTIL} package routines, {@code GEN_ID}
- * and {@code RDB$SET_CONTEXT}, which write outside the read-only transaction and so survive its
- * rollback. Firebird's {@code FIRST n SKIP m} and {@code ROWS n TO m} are not understood by the
- * parser and are rejected; use {@code OFFSET n ROWS FETCH FIRST m ROWS ONLY}.
- */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class FirebirdDialect implements Dialect {
 
-    /** The single instance; the dialect has no state. */
     public static final FirebirdDialect INSTANCE = new FirebirdDialect();
 
     private static final Set<String> FORBIDDEN_FUNCTIONS = Set.of(

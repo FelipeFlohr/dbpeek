@@ -5,6 +5,7 @@ import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.expression.Function;
 import net.sf.jsqlparser.expression.NextValExpression;
 import net.sf.jsqlparser.expression.TimezoneExpression;
+import net.sf.jsqlparser.schema.Column;
 import net.sf.jsqlparser.statement.Statement;
 import net.sf.jsqlparser.statement.select.ForMode;
 import net.sf.jsqlparser.statement.select.ParenthesedSelect;
@@ -24,6 +25,9 @@ import java.util.Locale;
 import java.util.Set;
 
 final class ReadOnlyTreeInspector extends TablesNamesFinder<Void> {
+
+    private static final String SEQUENCE_NEXT_VALUE = "nextval";
+    private static final String DATABASE_LINK_MARKER = "@";
 
     private final List<List<String>> forbiddenSegments;
     private final Set<String> violations = new LinkedHashSet<>();
@@ -113,6 +117,14 @@ final class ReadOnlyTreeInspector extends TablesNamesFinder<Void> {
         return null;
     }
 
+    @Override
+    public <S> Void visit(Column column, S context) {
+        if (column.getTable() != null && callsSequenceNextValue(column.getFullyQualifiedName())) {
+            violations.add("sequence pseudo-column NEXTVAL is not allowed");
+        }
+        return super.visit(column, context);
+    }
+
     private <S> void visitKeywordArguments(@Nullable List<Function.KeywordArgument> arguments, S context) {
         if (arguments == null) {
             return;
@@ -153,6 +165,12 @@ final class ReadOnlyTreeInspector extends TablesNamesFinder<Void> {
             }
         }
         return true;
+    }
+
+    private static boolean callsSequenceNextValue(String qualifiedName) {
+        List<String> segments = normalizedSegments(qualifiedName);
+        return segments.subList(1, segments.size()).stream()
+                .anyMatch(segment -> segment.equals(SEQUENCE_NEXT_VALUE) || segment.startsWith(SEQUENCE_NEXT_VALUE + DATABASE_LINK_MARKER));
     }
 
     private static List<String> normalizedSegments(String qualifiedName) {

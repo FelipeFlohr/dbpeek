@@ -4,34 +4,24 @@ import lombok.Builder;
 import lombok.NonNull;
 
 import java.time.Duration;
+import java.util.Map;
+import java.util.stream.Collectors;
 
-/**
- * Everything needed to open a connection: where, as whom, and the two limits every query runs under.
- *
- * <p>Build one with {@link #builder()}. {@code url} and {@code username} are required. {@code password}
- * defaults to empty. {@code queryTimeout} and {@code maxRows} have defaults but are always applied and
- * cannot be disabled.
- *
- * @param url          JDBC URL, for example {@code jdbc:postgresql://host:5432/db}
- * @param username     database user
- * @param password     database password, may be empty
- * @param queryTimeout maximum time a single query may run before being cancelled
- * @param maxRows      maximum number of rows returned by a single query
- */
 @Builder
 public record ConnectionSpec(
         @NonNull String url,
         @NonNull String username,
-        String password,
-        Duration queryTimeout,
-        int maxRows
+        @NonNull String password,
+        @NonNull Duration queryTimeout,
+        int maxRows,
+        @NonNull Map<String, String> properties
 ) {
 
-    /** Default for {@link #queryTimeout()}: 30 seconds. */
     public static final Duration DEFAULT_QUERY_TIMEOUT = Duration.ofSeconds(30);
 
-    /** Default for {@link #maxRows()}: 1000 rows. */
     public static final int DEFAULT_MAX_ROWS = 1_000;
+
+    private static final String MASK = "****";
 
     public ConnectionSpec {
         if (url.isBlank()) {
@@ -43,21 +33,34 @@ public record ConnectionSpec(
         if (maxRows < 1) {
             throw new IllegalArgumentException("maxRows must be at least 1, got " + maxRows);
         }
+        properties = Map.copyOf(properties);
+    }
+
+    public QueryLimits limits() {
+        return new QueryLimits(queryTimeout, maxRows);
     }
 
     @Override
     public String toString() {
         return "ConnectionSpec[url=" + url
                 + ", username=" + username
-                + ", password=****"
+                + ", password=" + MASK
                 + ", queryTimeout=" + queryTimeout
-                + ", maxRows=" + maxRows + "]";
+                + ", maxRows=" + maxRows
+                + ", properties=" + maskedProperties() + "]";
     }
 
-    /** Hand-written part of the Lombok builder: only the defaults. Lombok generates the rest. */
+    private String maskedProperties() {
+        return properties.keySet().stream()
+                .sorted()
+                .map(key -> key + "=" + MASK)
+                .collect(Collectors.joining(", ", "{", "}"));
+    }
+
     public static class ConnectionSpecBuilder {
         private String password = "";
         private Duration queryTimeout = DEFAULT_QUERY_TIMEOUT;
         private int maxRows = DEFAULT_MAX_ROWS;
+        private Map<String, String> properties = Map.of();
     }
 }

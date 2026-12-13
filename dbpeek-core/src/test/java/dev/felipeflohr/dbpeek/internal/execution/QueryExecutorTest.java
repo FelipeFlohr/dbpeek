@@ -6,6 +6,7 @@ import dev.felipeflohr.dbpeek.api.ConnectionSpec;
 import dev.felipeflohr.dbpeek.api.Dialect;
 import dev.felipeflohr.dbpeek.api.ErrorKind;
 import dev.felipeflohr.dbpeek.api.QueryExecutionException;
+import dev.felipeflohr.dbpeek.api.QueryLimits;
 import dev.felipeflohr.dbpeek.api.QueryResult;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,10 +24,14 @@ import java.sql.SQLTimeoutException;
 import java.sql.Statement;
 import java.sql.Types;
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -38,6 +43,7 @@ import static org.mockito.Mockito.when;
 class QueryExecutorTest {
 
     private static final String SQL = "select id from t";
+    private static final Duration SLOW_CANCEL = Duration.ofMillis(300);
 
     static class StubDialect implements Dialect {
         @Override
@@ -89,7 +95,7 @@ class QueryExecutorTest {
     void returnsMappedResultWithElapsedTime() throws SQLException {
         givenOneRow();
 
-        QueryResult result = new QueryExecutor(dialect, spec).execute(connection, SQL);
+        QueryResult result = new QueryExecutor(dialect).execute(connection, SQL, spec.limits());
 
         assertThat(result.columns()).containsExactly(new Column("id", "int4", Types.INTEGER));
         assertThat(result.rows()).hasSize(1);
@@ -102,7 +108,7 @@ class QueryExecutorTest {
     void configuresTimeoutMaxRowsAndFetchSize() throws SQLException {
         givenOneRow();
 
-        new QueryExecutor(dialect, spec).execute(connection, SQL);
+        new QueryExecutor(dialect).execute(connection, SQL, spec.limits());
 
         verify(statement).setQueryTimeout(30);
         verify(statement).setMaxRows(1_001);
@@ -115,9 +121,20 @@ class QueryExecutorTest {
         ConnectionSpec subSecond = ConnectionSpec.builder()
                 .url("jdbc:test").username("u").queryTimeout(Duration.ofMillis(200)).maxRows(5).build();
 
-        new QueryExecutor(dialect, subSecond).execute(connection, SQL);
+        new QueryExecutor(dialect).execute(connection, SQL, subSecond.limits());
 
         verify(statement).setQueryTimeout(1);
+        verify(statement).setMaxRows(6);
+        verify(statement).setFetchSize(6);
+    }
+
+    @Test
+    void perCallLimitsOverrideTheSpec() throws SQLException {
+        givenOneRow();
+
+        new QueryExecutor(dialect).execute(connection, SQL, new QueryLimits(Duration.ofSeconds(2), 5));
+
+        verify(statement).setQueryTimeout(2);
         verify(statement).setMaxRows(6);
         verify(statement).setFetchSize(6);
     }
@@ -126,7 +143,7 @@ class QueryExecutorTest {
     void beginsReadOnlyTransactionBeforeExecutingAndRollsBackAfter() throws SQLException {
         givenOneRow();
 
-        new QueryExecutor(dialect, spec).execute(connection, SQL);
+        new QueryExecutor(dialect).execute(connection, SQL, spec.limits());
 
         InOrder inOrder = inOrder(dialect, statement, resultSet, connection);
         inOrder.verify(dialect).beginReadOnlyTransaction(connection);
@@ -141,7 +158,7 @@ class QueryExecutorTest {
         givenStatement();
         when(statement.executeQuery(SQL)).thenThrow(new SQLException("no such table", "42P01", 0));
 
-        assertThatThrownBy(() -> new QueryExecutor(dialect, spec).execute(connection, SQL))
+        assertThatThrownBy(() -> new QueryExecutor(dialect).execute(connection, SQL, spec.limits()))
                 .isInstanceOf(QueryExecutionException.class)
                 .extracting("kind").isEqualTo(ErrorKind.UNKNOWN_IDENTIFIER);
         verify(connection).rollback();
@@ -152,16 +169,90 @@ class QueryExecutorTest {
         givenStatement();
         when(statement.executeQuery(SQL)).thenThrow(new SQLTimeoutException("cancelled"));
 
-        assertThatThrownBy(() -> new QueryExecutor(dialect, spec).execute(connection, SQL))
+        assertThatThrownBy(() -> new QueryExecutor(dialect).execute(connection, SQL, spec.limits()))
                 .isInstanceOf(QueryExecutionException.class)
                 .extracting("kind").isEqualTo(ErrorKind.TIMEOUT);
+    }
+
+    @Test
+    void cancelsTheStatementWhenTheDriverIgnoresTheTimeout() throws SQLException {
+        givenStatement();
+        CountDownLatch cancelled = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            cancelled.countDown();
+            return null;
+        }).when(statement).cancel();
+        when(statement.executeQuery(SQL)).thenAnswer(invocation -> {
+            cancelled.await(10, TimeUnit.SECONDS);
+            throw new SQLException("operation was cancelled", "HY008", 0);
+        });
+
+        assertThatThrownBy(() -> new QueryExecutor(dialect).execute(connection, SQL, new QueryLimits(Duration.ofSeconds(1), 5)))
+                .isInstanceOf(QueryExecutionException.class)
+                .extracting("kind").isEqualTo(ErrorKind.TIMEOUT);
+        verify(statement).cancel();
+        verify(connection).rollback();
+    }
+
+    @Test
+    void errorDeliveredWhileTheCancelIsStillRunningIsATimeoutAndRollbackWaitsForTheCancel() throws SQLException {
+        givenStatement();
+        CountDownLatch cancelStarted = new CountDownLatch(1);
+        AtomicBoolean cancelReturned = new AtomicBoolean();
+        AtomicBoolean rolledBackDuringCancel = new AtomicBoolean();
+        doAnswer(invocation -> {
+            cancelStarted.countDown();
+            Thread.sleep(SLOW_CANCEL.toMillis());
+            cancelReturned.set(true);
+            return null;
+        }).when(statement).cancel();
+        when(statement.executeQuery(SQL)).thenAnswer(invocation -> {
+            cancelStarted.await(10, TimeUnit.SECONDS);
+            throw new SQLException("operation was cancelled", "HY008", 0);
+        });
+        doAnswer(invocation -> {
+            rolledBackDuringCancel.set(!cancelReturned.get());
+            return null;
+        }).when(connection).rollback();
+
+        assertThatThrownBy(() -> new QueryExecutor(dialect).execute(connection, SQL, new QueryLimits(Duration.ofSeconds(1), 5)))
+                .isInstanceOf(QueryExecutionException.class)
+                .extracting("kind").isEqualTo(ErrorKind.TIMEOUT);
+        assertThat(rolledBackDuringCancel).isFalse();
+    }
+
+    @Test
+    void failedCancellationLeavesTheErrorToTheDialect() throws SQLException {
+        givenStatement();
+        CountDownLatch cancelAttempted = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            cancelAttempted.countDown();
+            throw new SQLException("cancel not supported");
+        }).when(statement).cancel();
+        when(statement.executeQuery(SQL)).thenAnswer(invocation -> {
+            cancelAttempted.await(10, TimeUnit.SECONDS);
+            throw new SQLException("no such table", "42P01", 0);
+        });
+
+        assertThatThrownBy(() -> new QueryExecutor(dialect).execute(connection, SQL, new QueryLimits(Duration.ofSeconds(1), 5)))
+                .isInstanceOf(QueryExecutionException.class)
+                .extracting("kind").isEqualTo(ErrorKind.UNKNOWN_IDENTIFIER);
+    }
+
+    @Test
+    void leavesQueriesThatFinishInTimeAlone() throws SQLException {
+        givenOneRow();
+
+        new QueryExecutor(dialect).execute(connection, SQL, spec.limits());
+
+        verify(statement, never()).cancel();
     }
 
     @Test
     void rollsBackWhenTheReadOnlyHookFails() throws SQLException {
         doThrow(new SQLException("cannot begin", "25000", 0)).when(dialect).beginReadOnlyTransaction(connection);
 
-        assertThatThrownBy(() -> new QueryExecutor(dialect, spec).execute(connection, SQL))
+        assertThatThrownBy(() -> new QueryExecutor(dialect).execute(connection, SQL, spec.limits()))
                 .isInstanceOf(QueryExecutionException.class);
         verify(connection).rollback();
         verify(connection, never()).createStatement();
@@ -177,7 +268,7 @@ class QueryExecutorTest {
             }
         };
 
-        assertThatThrownBy(() -> new QueryExecutor(explodingDialect, spec).execute(connection, SQL))
+        assertThatThrownBy(() -> new QueryExecutor(explodingDialect).execute(connection, SQL, spec.limits()))
                 .isInstanceOf(ConnectionException.class)
                 .hasRootCauseInstanceOf(IllegalStateException.class);
         verify(connection).rollback();
@@ -190,7 +281,7 @@ class QueryExecutorTest {
         SQLException rollbackFailure = new SQLException("rollback failed");
         doThrow(rollbackFailure).when(connection).rollback();
 
-        assertThatThrownBy(() -> new QueryExecutor(dialect, spec).execute(connection, SQL))
+        assertThatThrownBy(() -> new QueryExecutor(dialect).execute(connection, SQL, spec.limits()))
                 .isInstanceOf(QueryExecutionException.class)
                 .hasSuppressedException(rollbackFailure);
     }
@@ -200,7 +291,7 @@ class QueryExecutorTest {
         givenOneRow();
         doThrow(new SQLException("rollback failed")).when(connection).rollback();
 
-        assertThatThrownBy(() -> new QueryExecutor(dialect, spec).execute(connection, SQL))
+        assertThatThrownBy(() -> new QueryExecutor(dialect).execute(connection, SQL, spec.limits()))
                 .isInstanceOf(ConnectionException.class)
                 .hasMessageContaining("rollback");
     }

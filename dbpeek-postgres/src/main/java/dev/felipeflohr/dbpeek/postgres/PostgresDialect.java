@@ -11,23 +11,29 @@ import org.postgresql.util.PGobject;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/**
- * PostgreSQL dialect. Adds a per-transaction {@code SET TRANSACTION READ ONLY}, forbids the
- * administrative, locking, replication, large-object, filesystem and remote-access functions a
- * read-only transaction does not reliably block, along with the XML functions that execute an
- * arbitrary SQL string of their own, and turns {@link PGobject} values (json, jsonb, inet,
- * interval...) into strings.
- */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PostgresDialect implements Dialect {
 
-    /** The single instance; the dialect has no state. */
     public static final PostgresDialect INSTANCE = new PostgresDialect();
 
     private static final String URL_PREFIX = "jdbc:postgresql:";
+    private static final String TIMESTAMP_WITH_TIME_ZONE = "timestamptz";
+
+    private static final String READ_ONLY = "readOnly";
+    private static final String OPTIONS = "options";
+    private static final String READ_ONLY_SESSION = "-c default_transaction_read_only=on";
+
+    private static final Map<String, String> READ_ONLY_PROPERTIES = Map.of(
+            READ_ONLY, "true",
+            OPTIONS, READ_ONLY_SESSION
+    );
 
     private static final Set<String> FORBIDDEN_FUNCTIONS = Set.of(
             "pg_terminate_backend", "pg_cancel_backend", "pg_reload_conf", "pg_rotate_logfile",
@@ -64,6 +70,23 @@ public final class PostgresDialect implements Dialect {
     }
 
     @Override
+    public Map<String, String> connectionProperties() {
+        return READ_ONLY_PROPERTIES;
+    }
+
+    @Override
+    public Map<String, String> connectionProperties(Map<String, String> requested) {
+        String requestedOptions = requested.get(OPTIONS);
+        if (requestedOptions == null || requestedOptions.isBlank()) {
+            return READ_ONLY_PROPERTIES;
+        }
+        return Map.of(
+                READ_ONLY, "true",
+                OPTIONS, requestedOptions.strip() + " " + READ_ONLY_SESSION
+        );
+    }
+
+    @Override
     public void beginReadOnlyTransaction(Connection connection) throws SQLException {
         try (Statement statement = connection.createStatement()) {
             statement.execute("SET TRANSACTION READ ONLY");
@@ -77,7 +100,13 @@ public final class PostgresDialect implements Dialect {
 
     @Override
     public @Nullable Object normalizeValue(@Nullable Object value, Column column, Connection connection) {
-        return value instanceof PGobject pgObject ? pgObject.getValue() : value;
+        if (value instanceof PGobject pgObject) {
+            return pgObject.getValue();
+        }
+        if (value instanceof LocalDateTime localDateTime && TIMESTAMP_WITH_TIME_ZONE.equals(column.typeName())) {
+            return localDateTime.atZone(ZoneId.systemDefault()).toOffsetDateTime().withOffsetSameInstant(ZoneOffset.UTC);
+        }
+        return value;
     }
 
     @Override

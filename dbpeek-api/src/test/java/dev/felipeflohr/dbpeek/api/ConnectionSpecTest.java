@@ -3,9 +3,12 @@ package dev.felipeflohr.dbpeek.api;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
 
 class ConnectionSpecTest {
 
@@ -95,6 +98,43 @@ class ConnectionSpecTest {
         ConnectionSpec spec = minimal().password("hunter2").build();
 
         assertThat(spec.toString()).doesNotContain("hunter2");
+    }
+
+    @Test
+    void propertiesDefaultToEmpty() {
+        assertThat(minimal().build().properties()).isEmpty();
+    }
+
+    @Test
+    void propertiesAreCopiedAndImmutable() {
+        Map<String, String> source = new HashMap<>(Map.of("ssl", "true"));
+        ConnectionSpec spec = minimal().properties(source).build();
+
+        source.put("other", "x");
+
+        assertThat(spec.properties()).containsExactly(entry("ssl", "true"));
+        assertThatThrownBy(() -> spec.properties().put("a", "b")).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    void toStringMasksPropertyValues() {
+        ConnectionSpec spec = minimal().password("secret").properties(Map.of("sslpassword", "hunter2")).build();
+
+        assertThat(spec.toString()).contains("sslpassword=****").doesNotContain("hunter2").doesNotContain("secret");
+    }
+
+    @Test
+    void rejectsNullPassword() {
+        assertThatThrownBy(() -> minimal().password(null).build())
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("password");
+    }
+
+    @Test
+    void rejectsNullProperties() {
+        assertThatThrownBy(() -> minimal().properties(null).build())
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("properties");
     }
 
     private static ConnectionSpec.ConnectionSpecBuilder minimal() {

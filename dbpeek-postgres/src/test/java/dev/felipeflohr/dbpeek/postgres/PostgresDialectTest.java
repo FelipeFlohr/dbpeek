@@ -10,30 +10,23 @@ import dev.felipeflohr.dbpeek.api.ReadOnlyConnection;
 import dev.felipeflohr.dbpeek.api.Row;
 import dev.felipeflohr.dbpeek.testkit.AdminDatabase;
 import dev.felipeflohr.dbpeek.testkit.ContractSchema;
+import dev.felipeflohr.dbpeek.testkit.DatabaseFixture;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@Testcontainers
 class PostgresDialectTest {
-
-    @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(DockerImageName.parse("postgres").withTag("latest"));
 
     private static AdminDatabase admin;
 
     @BeforeAll
     static void createSchema() {
-        admin = new AdminDatabase(new PostgresFixture(POSTGRES));
+        admin = new AdminDatabase(PostgresServer.POSTGRES_LATEST.fixture());
         ContractSchema.create(admin);
         admin.execute("CREATE SEQUENCE dbpeek_seq");
     }
@@ -41,10 +34,12 @@ class PostgresDialectTest {
     @AfterAll
     static void dropSchema() {
         ContractSchema.drop(admin);
+        admin.execute("DROP SEQUENCE dbpeek_seq");
+        admin.close();
     }
 
     private static ReadOnlyConnection open() {
-        PostgresFixture fixture = new PostgresFixture(POSTGRES);
+        DatabaseFixture fixture = PostgresServer.POSTGRES_LATEST.fixture();
         ConnectionSpec spec = ConnectionSpec.builder()
                 .url(fixture.jdbcUrl()).username(fixture.username()).password(fixture.password()).build();
         return DbPeek.open(spec, PostgresDialect.INSTANCE);

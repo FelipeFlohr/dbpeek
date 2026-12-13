@@ -15,26 +15,20 @@ import org.jspecify.annotations.Nullable;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.Map;
 import java.util.Set;
 
-/**
- * Oracle dialect. Oracle's driver ignores {@code Connection.setReadOnly}, so this dialect issues
- * {@code SET TRANSACTION READ ONLY} at the start of every transaction, forbids the system package
- * functions that reach the network, the filesystem, another session or the dynamic-SQL engine from
- * inside a plain {@code SELECT}, and converts the {@code oracle.sql} temporal and interval types
- * the driver returns from {@code getObject}.
- *
- * <p>The denylist cannot close every hole: a user-defined PL/SQL function declared with
- * {@code PRAGMA AUTONOMOUS_TRANSACTION} commits its own writes even inside a read-only
- * transaction, and no list of names can recognise an arbitrary user-defined function.
- */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class OracleDialect implements Dialect {
 
-    /** The single instance; the dialect has no state. */
     public static final OracleDialect INSTANCE = new OracleDialect();
 
     private static final String URL_PREFIX = "jdbc:oracle:";
+
+    private static final Map<String, String> CONNECTION_PROPERTIES = Map.of(
+            "oracle.net.disableOob", "true",
+            "oracle.jdbc.timezoneAsRegion", "false"
+    );
 
     private static final Set<String> FORBIDDEN_FUNCTIONS = Set.of(
             "utl_http.request", "utl_http.request_pieces", "utl_http.begin_request", "utl_http.get_response",
@@ -86,6 +80,11 @@ public final class OracleDialect implements Dialect {
         try (Statement statement = connection.createStatement()) {
             statement.execute("SET TRANSACTION READ ONLY");
         }
+    }
+
+    @Override
+    public Map<String, String> connectionProperties() {
+        return CONNECTION_PROPERTIES;
     }
 
     @Override

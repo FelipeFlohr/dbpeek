@@ -1,9 +1,9 @@
 package dev.felipeflohr.dbpeek.internal.execution;
 
 import dev.felipeflohr.dbpeek.api.ConnectionException;
-import dev.felipeflohr.dbpeek.api.ConnectionSpec;
 import dev.felipeflohr.dbpeek.api.DbPeekException;
 import dev.felipeflohr.dbpeek.api.Dialect;
+import dev.felipeflohr.dbpeek.api.QueryLimits;
 import dev.felipeflohr.dbpeek.api.QueryResult;
 import dev.felipeflohr.dbpeek.internal.result.MappedRows;
 import dev.felipeflohr.dbpeek.internal.result.ResultSetMapper;
@@ -20,21 +20,21 @@ public final class QueryExecutor {
     private static final int FETCH_SIZE = 500;
 
     private final Dialect dialect;
-    private final ConnectionSpec spec;
     private final ResultSetMapper mapper;
     private final SqlExceptionClassifier classifier;
+    private final StatementWatchdog watchdog;
 
-    public QueryExecutor(Dialect dialect, ConnectionSpec spec) {
+    public QueryExecutor(Dialect dialect) {
         this.dialect = dialect;
-        this.spec = spec;
         this.mapper = new ResultSetMapper(dialect);
         this.classifier = new SqlExceptionClassifier(dialect);
+        this.watchdog = new StatementWatchdog();
     }
 
-    public QueryResult execute(Connection connection, String sql) {
+    public QueryResult execute(Connection connection, String sql, QueryLimits limits) {
         QueryResult result;
         try {
-            result = run(connection, sql);
+            result = run(connection, sql, limits);
         } catch (SQLException e) {
             throw rollbackAfter(connection, classifier.classify(e));
         } catch (DbPeekException e) {
@@ -46,27 +46,46 @@ public final class QueryExecutor {
         return result;
     }
 
-    private QueryResult run(Connection connection, String sql) throws SQLException {
+    private QueryResult run(Connection connection, String sql, QueryLimits limits) throws SQLException {
         Instant start = Instant.now();
         dialect.beginReadOnlyTransaction(connection);
         try (Statement statement = connection.createStatement()) {
-            configure(statement);
-            try (ResultSet resultSet = statement.executeQuery(sql)) {
-                MappedRows mapped = mapper.map(resultSet, connection, spec.maxRows());
-                return new QueryResult(mapped.columns(), mapped.rows(), Duration.between(start, Instant.now()), mapped.truncated());
+            configure(statement, limits);
+            return executeWatched(connection, statement, sql, limits, start);
+        }
+    }
+
+    private QueryResult executeWatched(Connection connection, Statement statement, String sql, QueryLimits limits, Instant start)
+            throws SQLException {
+        try (StatementWatchdog.Watch watch = watchdog.watch(statement, limits.timeout())) {
+            try {
+                return read(connection, statement, sql, limits, start);
+            } catch (SQLException e) {
+                if (watch.timedOut()) {
+                    throw classifier.timeout(e);
+                }
+                throw e;
             }
         }
     }
 
-    private void configure(Statement statement) throws SQLException {
-        int rowCap = spec.maxRows() + 1;
-        statement.setQueryTimeout(timeoutSeconds());
+    private QueryResult read(Connection connection, Statement statement, String sql, QueryLimits limits, Instant start)
+            throws SQLException {
+        try (ResultSet resultSet = statement.executeQuery(sql)) {
+            MappedRows mapped = mapper.map(resultSet, connection, limits.maxRows());
+            return new QueryResult(mapped.columns(), mapped.rows(), Duration.between(start, Instant.now()), mapped.truncated());
+        }
+    }
+
+    private static void configure(Statement statement, QueryLimits limits) throws SQLException {
+        int rowCap = limits.maxRows() + 1;
+        statement.setQueryTimeout(timeoutSeconds(limits));
         statement.setMaxRows(rowCap);
         statement.setFetchSize(Math.min(FETCH_SIZE, rowCap));
     }
 
-    private int timeoutSeconds() {
-        return (int) Math.max(1, spec.queryTimeout().toSeconds());
+    private static int timeoutSeconds(QueryLimits limits) {
+        return (int) Math.max(1, limits.timeout().toSeconds());
     }
 
     private static void rollback(Connection connection) {

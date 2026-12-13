@@ -10,24 +10,17 @@ import dev.felipeflohr.dbpeek.api.QueryResult;
 import dev.felipeflohr.dbpeek.api.ReadOnlyConnection;
 import dev.felipeflohr.dbpeek.testkit.AdminDatabase;
 import dev.felipeflohr.dbpeek.testkit.ContractSchema;
-import org.firebirdsql.testcontainers.FirebirdContainer;
+import dev.felipeflohr.dbpeek.testkit.DatabaseFixture;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@Testcontainers
 class FirebirdDialectTest {
-
-    @Container
-    static final FirebirdContainer<?> FIREBIRD = new FirebirdContainer<>(DockerImageName.parse(FirebirdContainer.IMAGE).withTag("5.0.3"));
 
     private static AdminDatabase admin;
 
@@ -38,7 +31,7 @@ class FirebirdDialectTest {
 
     @BeforeAll
     static void createSchema() {
-        admin = new AdminDatabase(new FirebirdFixture(FIREBIRD));
+        admin = new AdminDatabase(FirebirdServer.FIREBIRD_LATEST.fixture());
         ContractSchema.create(admin);
         admin.execute("CREATE SEQUENCE dbpeek_gen");
     }
@@ -46,10 +39,12 @@ class FirebirdDialectTest {
     @AfterAll
     static void dropSchema() {
         ContractSchema.drop(admin);
+        admin.execute("DROP SEQUENCE dbpeek_gen");
+        admin.close();
     }
 
     private static ReadOnlyConnection open() {
-        FirebirdFixture fixture = new FirebirdFixture(FIREBIRD);
+        DatabaseFixture fixture = FirebirdServer.FIREBIRD_LATEST.fixture();
         ConnectionSpec spec = ConnectionSpec.builder()
                 .url(fixture.jdbcUrl()).username(fixture.username()).password(fixture.password()).build();
         return DbPeek.open(spec, FirebirdDialect.INSTANCE);
