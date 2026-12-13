@@ -3,6 +3,7 @@ package dev.felipeflohr.dbpeek.api;
 import org.jspecify.annotations.Nullable;
 
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Map;
 import java.util.Set;
@@ -28,6 +29,10 @@ public interface Dialect {
 
     default Set<String> forbiddenFunctions() {
         return Set.of();
+    }
+
+    default @Nullable Object readValue(ResultSet resultSet, int columnIndex, Column column) throws SQLException {
+        return resultSet.getObject(columnIndex);
     }
 
     default @Nullable Object normalizeValue(@Nullable Object value, Column column, Connection connection)
