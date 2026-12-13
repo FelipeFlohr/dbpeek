@@ -196,6 +196,13 @@ class SyntaxGuardTest {
             "SELECT * FROM XMLTABLE('/a' PASSING (SELECT pg_sleep(1)::text::xml) COLUMNS a text)",
             "SELECT TOP (pg_sleep(1)) * FROM t",
             "SELECT * FROM ROWS FROM (pg_sleep(1))",
+            "SELECT a[pg_sleep(1)] FROM t",
+            "SELECT (x)[1:pg_sleep(1)::int] FROM t",
+            "SELECT pg_sleep(1) OVER () FROM t",
+            "SELECT {fn pg_sleep(1)}",
+            "SELECT $a$ -- $a$, pg_sleep(1)",
+            "SELECT $a$ /* $a$, pg_sleep(1) AS x",
+            "SELECT 1 WHERE (SELECT pg_sleep(1)) IS NULL",
     })
     void rejectsForbiddenFunctionsAnywhereInTheTree(String sql) {
         assertThatThrownBy(() -> guard.check(sql))
@@ -210,6 +217,22 @@ class SyntaxGuardTest {
             "SELECT 1; COMMIT",
     })
     void rejectsTrailingStatementsTheParserWouldOtherwiseDrop(String sql) {
+        assertThatThrownBy(() -> guard.check(sql))
+                .isInstanceOf(QueryRejectedException.class)
+                .extracting("layer").isEqualTo(GuardLayer.SYNTAX);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT 2 //* x */ pg_sleep(1)::int",
+            "SELECT 2 // pg_sleep(1)",
+            "/* /* */ SELECT 1 -- */ SELECT pg_sleep(1)",
+            "SELECT 1 /* /* */ , pg_sleep(1) -- */",
+            "SELECT 1 a$$ AS x",
+            "SELECT 1$a$ -- $a$, pg_sleep(1)",
+            "SELECT 'unterminated",
+    })
+    void rejectsTextWhoseCommentsOrLiteralsTheParserAndTheDatabaseCouldReadDifferently(String sql) {
         assertThatThrownBy(() -> guard.check(sql))
                 .isInstanceOf(QueryRejectedException.class)
                 .extracting("layer").isEqualTo(GuardLayer.SYNTAX);
@@ -308,6 +331,8 @@ class SyntaxGuardTest {
             "SELECT 1 FROM DUAL WHERE 'a' LIKE 'a' ESCAPE SUBSTR(UTL_HTTP.REQUEST('http://x'), 1, 1)",
             "SELECT * FROM XMLTABLE('/a' PASSING XMLTYPE(UTL_HTTP.REQUEST('http://x')) COLUMNS a VARCHAR2(10) PATH '.')",
             "SELECT MAX(x) KEEP (DENSE_RANK FIRST ORDER BY UTL_HTTP.REQUEST('http://x')) FROM t",
+            "SELECT UTL_HTTP.REQUEST FROM DUAL",
+            "SELECT SYS.UTL_HTTP.REQUEST FROM DUAL",
     })
     void rejectsPackageQualifiedForbiddenFunctions(String sql) {
         assertThatThrownBy(() -> packageGuard.check(sql))
@@ -323,6 +348,8 @@ class SyntaxGuardTest {
             "SELECT MY_UTIL.REQUEST('http://x') FROM DUAL",
             "SELECT UTL_HTTP.GET_DETAILED_SQLCODE() FROM DUAL",
             "SELECT \"my.utl_http\".REQUEST('http://x') FROM DUAL",
+            "SELECT t.request FROM t",
+            "SELECT t.pg_sleep FROM t",
     })
     void qualifiedEntriesNeverMatchWithoutTheirQualification(String sql) {
         assertThatCode(() -> packageGuard.check(sql)).doesNotThrowAnyException();
