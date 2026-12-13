@@ -5,7 +5,6 @@ import lombok.NonNull;
 
 import java.time.Duration;
 import java.util.Map;
-import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 @Builder
@@ -52,7 +51,8 @@ public record ConnectionSpec(
     }
 
     private String maskedProperties() {
-        return new TreeSet<>(properties.keySet()).stream()
+        return properties.keySet().stream()
+                .sorted()
                 .map(key -> key + "=" + MASK)
                 .collect(Collectors.joining(", ", "{", "}"));
     }

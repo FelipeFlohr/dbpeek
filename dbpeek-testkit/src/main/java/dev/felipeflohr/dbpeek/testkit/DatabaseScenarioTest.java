@@ -4,7 +4,6 @@ import dev.felipeflohr.dbpeek.DbPeek;
 import dev.felipeflohr.dbpeek.api.ConnectionSpec;
 import dev.felipeflohr.dbpeek.api.Dialect;
 import dev.felipeflohr.dbpeek.api.ReadOnlyConnection;
-import dev.felipeflohr.dbpeek.internal.connection.DriverLoader;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -55,7 +54,7 @@ public abstract class DatabaseScenarioTest {
                 .password(fixture().password())
                 .properties(fixture().connectionProperties())
                 .build();
-        return DbPeek.open(spec, dialect(), DriverLoader.load(dialect().driverClassName()));
+        return DbPeek.open(spec, dialect());
     }
 
     protected @Nullable Object firstValue(String sql) {
