@@ -47,3 +47,11 @@ jobs:
 
       - name: Test ${{ matrix.module }} against the oldest and newest supported database versions
         run: mvn -B -pl ${{ matrix.module }} -am verify
+
+  build:
+    needs: [core, dialect]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the core and every dialect module to pass
+        run: test "${{ needs.core.result }}" = success && test "${{ needs.dialect.result }}" = success
