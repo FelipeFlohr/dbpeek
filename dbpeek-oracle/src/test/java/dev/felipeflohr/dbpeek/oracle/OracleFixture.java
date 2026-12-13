@@ -6,6 +6,7 @@ import org.testcontainers.containers.JdbcDatabaseContainer;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @RequiredArgsConstructor
@@ -28,6 +29,11 @@ final class OracleFixture implements DatabaseFixture {
     @Override
     public String password() {
         return container.getPassword();
+    }
+
+    @Override
+    public Map<String, String> connectionProperties() {
+        return Map.of("oracle.jdbc.timezoneAsRegion", "false");
     }
 
     @Override

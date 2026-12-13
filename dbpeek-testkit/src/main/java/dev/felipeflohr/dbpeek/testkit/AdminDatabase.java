@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Properties;
 
 public final class AdminDatabase implements AutoCloseable {
 
@@ -20,7 +21,11 @@ public final class AdminDatabase implements AutoCloseable {
     }
 
     public Connection open() throws SQLException {
-        return DriverManager.getConnection(fixture.jdbcUrl(), fixture.username(), fixture.password());
+        Properties properties = new Properties();
+        properties.putAll(fixture.connectionProperties());
+        properties.setProperty("user", fixture.username());
+        properties.setProperty("password", fixture.password());
+        return DriverManager.getConnection(fixture.jdbcUrl(), properties);
     }
 
     public void execute(String sql) {

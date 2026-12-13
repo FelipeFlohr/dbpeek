@@ -72,6 +72,7 @@ guards and the read-only transaction still hold either way.
 |------------|-------------------------------------------------------------------|-----|
 | PostgreSQL | `readOnly=true`, `options=-c default_transaction_read_only=on` (appended after the caller's own `options`, such as a `search_path`) | The session itself starts read-only, so even a raw `setReadOnly(false)` cannot write. |
 | Oracle     | `oracle.net.disableOob=true`                                      | Oracle 11g cancels a statement with TCP out-of-band data, which forwarded ports and SSH tunnels drop; in-band breaks make the query timeout work through them. |
+|            | `oracle.jdbc.timezoneAsRegion=false`                              | Oracle 11g rejects a session time zone region it does not know (such as `Etc/UTC`) with ORA-01882; sending the zone as an offset works with any JVM time zone. |
 | Firebird   | none                                                              | Jaybird switches the transaction back to read-write on `setReadOnly(false)`, so no property keeps it read-only; the four layers below do. |
 
 ## How the read-only guarantee works
