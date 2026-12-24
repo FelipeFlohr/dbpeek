@@ -239,3 +239,7 @@ delete the partial package versions under the repository's *Packages* so nobody 
 To reuse the same tag name anyway (best effort, and GitHub Packages may still refuse it): set the
 `protect-release-tags` ruleset's enforcement to **Disabled**, delete the tag on the remote and locally with
 `git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`, re-enable the ruleset and tag again.
+
+## License
+
+[MIT](LICENSE)
